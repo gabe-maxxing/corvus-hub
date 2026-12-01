@@ -2,6 +2,9 @@ import AppKit
 import Carbon
 import Charts
 import SwiftUI
+#if canImport(Sparkle)
+import Sparkle
+#endif
 
 @main
 enum CorvusEntry {
@@ -29,6 +32,14 @@ struct CorvusHubApp: App {
                 .frame(minWidth: 850, minHeight: 580)
         }
         .defaultSize(width: 1050, height: 700)
+        .commands {
+            #if canImport(Sparkle)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { delegate.updater?.checkForUpdates(nil) }
+                    .disabled(delegate.updater == nil)
+            }
+            #endif
+        }
 
     }
 }
@@ -36,6 +47,9 @@ struct CorvusHubApp: App {
 @MainActor
 final class HubDelegate: NSObject, NSApplicationDelegate {
     let hub = Hub()
+    #if canImport(Sparkle)
+    private(set) var updater: SPUStandardUpdaterController?
+    #endif
     private var ready=false
     private var pendingURLs:[URL]=[]
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -50,6 +64,11 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        #if canImport(Sparkle)
+        if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
+            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        }
+        #endif
         hub.bootstrap()
         hub.menuBar.start()
     }

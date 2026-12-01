@@ -6,6 +6,26 @@ Corvus Hub v0.4.2 adds nested folders, Desk bundles, appearance settings and a s
 
 The seven native menu-bar items remain available. The full Battleship panel opens on demand. See the menu-bar cleanup and configuration guide. [SETUP.md](SETUP.md)
 
+![Corvus Hub development menu bar](docs/menu-bar.png)
+
+*Menu bar shown from the current development branch.*
+
+## Install on macOS
+
+Corvus Hub requires macOS 14 or newer and Apple Silicon.
+
+```sh
+brew install --cask gabe-maxxing/corvus/corvus-hub
+```
+
+For manual installation, download the Apple Silicon DMG from [GitHub Releases](https://github.com/gabe-maxxing/corvus-hub/releases), verify it against the release's `SHA256SUMS`, then drag Corvus Hub to Applications.
+
+If Gatekeeper blocks a build published without Apple notarization, try Control-click → **Open** on versions of macOS that offer it. On newer systems, attempt to open it once, then use **System Settings → Privacy & Security → Open Anyway**. For a trusted, verified download, the command-line equivalent is `xattr -d com.apple.quarantine "/Applications/Corvus Hub.app"`.
+
+The original v0.1.0 build updates through Releases or Homebrew (`brew upgrade --cask corvus-hub`). Builds with Sparkle offer **Corvus Hub → Check for Updates** and periodic checks via the signed [appcast](https://gabe-maxxing.github.io/corvus-hub/appcast.xml).
+
+Bundled manifests cover Karabiner-Elements, AeroSpace, Whitney, Harrie and the Presence placeholder. Upstream license details are in [NOTICE.md](NOTICE.md). See the [changelog](CHANGELOG.md) for what each version ships.
+
 ## Build and open
 
 Install Apple's Xcode Command Line Tools, then run:
