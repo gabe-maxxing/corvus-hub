@@ -59,6 +59,14 @@ Agent task and ETA reports come from reporters. Metered network status comes fro
 
 Read [STATUS.md](STATUS.md) to report agent status and [MODULES.md](MODULES.md) to write a module. The Hub source is [MIT licensed](LICENSE). Third-party tools remain separately distributed under their own licenses.
 
+## Command center
+
+Open your daily apps, inspect background services and processes, manage notification sources, or set up an agent. [Command center guide](COMMAND_CENTER.md).
+
+## Corvus Studio
+
+Customize the Hub, make sprites and terminal art, open VMware guests, or draft an OS branding variant. [Studio guide](STUDIO.md).
+
 ## Corvus Agents
 
 The optional T3 route runs the orchestrator and delegates in named provider instances and links their threads in Hub. [Set up the agent layer](AGENT_LAYER.md).
@@ -77,4 +85,4 @@ codex_daily_tokens = 200000
 # openai_api_daily_tokens = 2000000
 ```
 
-Use **Reminders** and **Notes** to request macOS permission and select the iCloud lists or folders to sync. No item bodies are fetched before selection. Deselecting stops further sync and removes items from the integration screen. Corresponding cached item nodes are removed from the graph. Explicit Express chats remain part of the chat history. The Notes bridge supports text and basic Markdown headings. Notes with rich embedded content are read-only. Express sends the chosen item's text to the orchestrator after you click its action.
+Use **Reminders** and **Notes** to find iCloud lists or folders. Choose a source, open **Choose what to import**, search its titles and check individual items before applying. Hub reads or stores note content and reminder details only for the chosen items. Unchecking removes the Hub copy and its graph links. The iCloud original and any Express chats remain available. Items imported by an earlier release appear checked. Use **New note** or **New reminder** to pick an iCloud destination and create an item that also appears in Hub. Notes with rich embedded content are read-only. Express sends the chosen item's text to the orchestrator when you click its action.

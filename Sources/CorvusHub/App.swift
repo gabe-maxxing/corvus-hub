@@ -33,6 +33,12 @@ struct CorvusHubApp: App {
         }
         .defaultSize(width: 1050, height: 700)
         .commands {
+            CommandMenu("Corvus") {
+                Button("Corvus Studio") { delegate.hub.requestPage(.studio) }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                Button("Virtual machines") { delegate.hub.requestPage(.machines) }
+                    .keyboardShortcut("m", modifiers: [.command, .option])
+            }
             #if canImport(Sparkle)
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { delegate.updater?.checkForUpdates(nil) }
@@ -70,6 +76,7 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         hub.bootstrap()
+        hub.applyStudioAppearance()
         hub.menuBar.start()
     }
     func application(_ application:NSApplication, open urls:[URL]) {
@@ -85,7 +92,7 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
-        if !flag { hub.requestPage(.chat) }
+        if !flag { hub.requestPage(.workspace) }
         return true
     }
 
@@ -189,7 +196,7 @@ struct HUDDetails: View {
                     Text("Nightfall · \(hub.nightfall)").foregroundStyle(hub.nightfall == "Online" ? green : amber)
                 }
                 CreditStrip(brain:hub.brain)
-                Text("Harrie · " + hub.harrieStatus).foregroundStyle(amber)
+                Text("Harrie 0 · Wi-Fi · " + hub.harrieStatus).foregroundStyle(amber)
                 HStack(spacing: 12) {
                     metric("CPU", \.cpu)
                     metric("RAM", \.ram)
@@ -199,6 +206,9 @@ struct HUDDetails: View {
                     Text(ByteCountFormatter.string(fromByteCount: latest.free, countStyle: .file) + " free on the home volume")
                         .foregroundStyle(latest.disk >= 0.9 ? amber : green)
                 }
+                Divider()
+                BackgroundServices()
+                ProcessPanel()
                 Divider()
                 ForEach(agentNames, id: \.self) { name in
                     let report = hub.agents.first { $0.id == name.lowercased() }

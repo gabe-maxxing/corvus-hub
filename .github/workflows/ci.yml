@@ -22,7 +22,7 @@ jobs:
           export SPARKLE_DIR="$RUNNER_TEMP/sparkle"
           export CORVUS_APP_PATH="$RUNNER_TEMP/Corvus Hub.app"
           ./scripts/build-app.sh
-          CORVUS_HUB_HOME="$(mktemp -d)" NOTIFY=off "$CORVUS_APP_PATH/Contents/MacOS/CorvusHub" --demo-collections
+          ./scripts/smoke-hub.sh "$CORVUS_APP_PATH"
           version=$(plutil -extract CFBundleShortVersionString raw "$CORVUS_APP_PATH/Contents/Info.plist")
           ./scripts/package-release.sh "$CORVUS_APP_PATH" "v$version" "$RUNNER_TEMP/assets"
           mkdir "$RUNNER_TEMP/feed"

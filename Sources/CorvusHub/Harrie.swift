@@ -20,6 +20,9 @@ enum HarrieWatch {
         var offlineSince: TimeInterval?
         var lastCheck = Date()
         var lastStatus = ""
+        var tailnetWasConnected = false
+        var routeWasOffline = false
+        var lastTailnetCheck = -Double.infinity
         while !Task.isCancelled, getppid() == parent {
             let now = ProcessInfo.processInfo.systemUptime
             let time = Date()
@@ -72,6 +75,22 @@ enum HarrieWatch {
                 status = error is ConfigurationError || (error as NSError).code == NSFileReadNoSuchFileError
                     ? "Hotspot name missing or invalid" : "Hotspot recovery unavailable · check saved network and permissions"
             }
+            if path.status == .unsatisfied, tailnetWasConnected { routeWasOffline = true }
+            if path.status == .satisfied, now - lastTailnetCheck > 15 {
+                lastTailnetCheck = now
+                let global = try? Manifest(String(contentsOf: HubPaths.root.appendingPathComponent("hub.toml"), encoding: .utf8))
+                if global?.read(Bool.self, "harrie_restore_tailnet", section: "studio") == true {
+                    let tailnet = await ServiceCheck.tailscale()
+                    if routeWasOffline && tailnet == "Disconnected" && getppid() == parent {
+                        _ = try? await Commands.run(["tailscale", "up"], timeout: 12)
+                    }
+                    routeWasOffline = false
+                    tailnetWasConnected = tailnet == "Connected"
+                } else {
+                    routeWasOffline = false
+                    tailnetWasConnected = false
+                }
+            }
             if status != lastStatus {
                 try? HubPaths.write(status, to: state)
                 print(status)
@@ -120,20 +139,30 @@ enum HarrieWatch {
 
 struct HarrieView: View {
     @ObservedObject var hub: Hub
+    @State private var message = ""
 
     var body: some View {
-        Page("Harrie") {
-            Text("Reconnect to your saved iPhone hotspot when the Mac loses its network route. Start Harrie after entering the exact hotspot name.")
+        Page("Network") {
+            HarrieBrand()
+            Text("Harrie 0 brings back your saved iPhone hotspot when the Mac loses its route. Enter the exact hotspot name, then start the watchdog.")
                 .foregroundStyle(.secondary)
             if let module = hub.modules.first(where: { $0.id == "harrie" }) {
-                LabeledContent("Watchdog", value: hub.harrieStatus)
+                LabeledContent("Wi-Fi watchdog", value: hub.harrieStatus)
                 LabeledContent("Corvus Nightfall", value: hub.nightfall)
+                HarrieTailnetView()
+                Toggle("Restore a previously connected tailnet after Wi-Fi loss", isOn: Binding {
+                    (try? Manifest(hub.themeText))?.read(Bool.self, "harrie_restore_tailnet", section: "studio") ?? false
+                } set: { enabled in
+                    do { try hub.updateStudio(["harrie_restore_tailnet": Manifest.literal(enabled)]); message = "" }
+                    catch { message = error.localizedDescription }
+                })
+                if !message.isEmpty { Text(message).foregroundStyle(.red) }
                 SchemaView(hub: hub, module: module)
                 HStack {
-                    Button("Start watching") { hub.act("start", module: module) }
+                    Button("Start Wi-Fi watchdog") { hub.act("start", module: module) }
                         .buttonStyle(.borderedProminent)
                         .disabled(hub.states[module.id] == "Running" || hub.busy.contains(module.id))
-                    Button("Stop watching") { hub.act("stop", module: module) }
+                    Button("Stop Wi-Fi watchdog") { hub.act("stop", module: module) }
                         .disabled(hub.states[module.id] != "Running" || hub.busy.contains(module.id))
                 }
                 if let log = hub.logs[module.id] {

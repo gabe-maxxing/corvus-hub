@@ -14,11 +14,12 @@ private struct FolderDrag: Codable {
 
 struct FolderSidebar: View {
     @ObservedObject var shelf:CollectionShelf
+    @Binding var expanded: Bool
     var body: some View {
         let nested=Set(shelf.folders.flatMap(\.members).filter {$0.hasPrefix("folder:")})
         let roots=shelf.folders.filter { !nested.contains($0.reference) && !shelf.style($0.reference).hidden }
             .sorted { ordering($0,$1) }
-        Section("Collections") {
+        DisclosureGroup("Collections", isExpanded: $expanded) {
             ForEach(roots) { folder in FolderBranch(shelf:shelf,folder:folder) }
             Button("Remove from folder") {}.buttonStyle(.plain).foregroundStyle(.secondary)
                 .dropDestination(for:String.self) { sources,_ in
@@ -335,8 +336,11 @@ struct StyleEditor: View {
                     do { if let icon=try SpriteFiles.importImage() { draft.icon=icon } }
                     catch { message=error.localizedDescription }
                 }
-                Button("Crow") { draft.icon="court:crow" }
-                Button("Harrie") { draft.icon="court:harrie" }
+                Menu("Corvus Court") {
+                    ForEach(CourtArt.names, id: \.self) { name in
+                        Button(name.capitalized) { draft.icon = "court:" + name }
+                    }
+                }
                 CollectionIcon(code:draft.icon,fallback:"folder")
             }
             TextField("Color hex",text:$draft.color)

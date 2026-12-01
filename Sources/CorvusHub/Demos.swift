@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -8,6 +9,52 @@ enum Demos {
             brain.open()
             guard let db=brain.store else { throw HubError(brain.error) }
             switch args.first {
+            case "--demo-github-inbox":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME for the GitHub inbox demo.")
+                }
+                let data = Data(#"{"id":"42","reason":"mention","unread":true,"subject":{"title":"Fixture","type":"PullRequest","url":"https://api.github.com/repos/example/project/pulls/42"},"repository":{"full_name":"example/project"}}"#.utf8)
+                let sample = try JSONDecoder().decode(GitHubThread.self, from: data)
+                guard sample.destination.absoluteString == "https://github.com/example/project/pull/42",
+                      GitHubInbox.repositoryURL("example/..") == nil, !GitHubInbox.validNumber("42/"),
+                      GitHubInbox.repositoryName("https://github.com/gabe-maxxing/corvus-hub.git") == "gabe-maxxing/corvus-hub",
+                      GitHubInbox.repositoryName("https://github.com/gabe-maxxing/corvus-hub/pulls") == nil,
+                      GitHubInbox.repositoryName("https://github.com.evil.example/gabe-maxxing/corvus-hub") == nil else {
+                    throw HubError("GitHub notification links did not validate correctly.")
+                }
+                if args.contains("--fixture") {
+                    print("Verified offline GitHub repository and notification links.")
+                } else {
+                    let threads = try await GitHubInbox.read()
+                    print("Verified GitHub links and read \(threads.count) unread GitHub notifications. No threads modified.")
+                }
+            case "--demo-personal-selection":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME for the personal selection demo.")
+                }
+                for kind in ["note", "reminder"] {
+                    try db.run("INSERT INTO selections VALUES(?,?)", [kind, "fixture"])
+                    try db.put(BrainNode(id: kind + ":known", type: kind, agent: "icloud", raw_text: "Existing", project: "fixture"))
+                    try db.put(BrainNode(id: kind + ":unrelated", type: kind, agent: "icloud", raw_text: "Other", project: "other"))
+                }
+                try PersonalSync.migrateItemSelections(in: db)
+                for kind in ["note", "reminder"] {
+                    try db.put(BrainNode(id: kind + ":later", type: kind, agent: "icloud", raw_text: "Later", project: "fixture"))
+                }
+                try PersonalSync.migrateItemSelections(in: db)
+                let migrated = try db.query("SELECT integration,id FROM selections WHERE integration IN ('note:item','reminder:item') ORDER BY integration")
+                guard migrated == [["integration":"note:item", "id":"known"],["integration":"reminder:item", "id":"known"]] else {
+                    throw HubError("Legacy migration selected unrelated or future iCloud items.")
+                }
+                try db.run("INSERT INTO selections VALUES('note:item','other-folder')")
+                try PersonalSync.writeItemSelection(in: db, kind: "note", visible: ["known", "fresh"], selected: ["fresh"])
+                let chosen = try db.query("SELECT id FROM selections WHERE integration='note:item' ORDER BY id").compactMap { $0["id"] }
+                let removed = try db.query("SELECT id FROM nodes WHERE id='note:known'")
+                let unrelated = try db.query("SELECT id FROM nodes WHERE id='note:unrelated'")
+                guard chosen == ["fresh", "other-folder"], removed.isEmpty, unrelated.count == 1 else {
+                    throw HubError("Per-item changes affected another selection or failed to remove the unchecked copy.")
+                }
+                print("Verified migration, explicit selection and removal scoped to a single source.")
             case "--demo-collections":
                 guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
                     throw HubError("Set an isolated CORVUS_HUB_HOME for the collections demo.")
@@ -60,6 +107,46 @@ enum Demos {
                     try await CollectionExport.bundle(Collections.desk,modules,at:URL(fileURLWithPath:args[1]))
                     print("Exported Desk Git bundle.")
                 }
+            case "--demo-os-variant":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil, args.count == 2 else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME and provide a Noctis checkout.")
+                }
+                let destination = HubPaths.root.appendingPathComponent("Nightglass")
+                let variant = OSVariant(name: "Nightglass", accent: "#AA88FF", background: "#15111A", court: ["Rook", "Iris"])
+                try await variant.export(from: URL(fileURLWithPath: args[1]), to: destination)
+                let console = try String(contentsOf: destination.appendingPathComponent("src/console.rs"), encoding: .utf8)
+                let shell = try String(contentsOf: destination.appendingPathComponent("src/shell.rs"), encoding: .utf8)
+                guard console.contains("0xAA88FF"), console.contains("0x15111A"), console.contains("NIGHTGLASS"),
+                      shell.contains("Rook | Iris") else {
+                    throw HubError("The chosen source does not match the Noctis branding adapter.")
+                }
+                print(destination.path)
+            case "--demo-studio":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil, args.count == 2 else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME and provide a Git fixture checkout.")
+                }
+                let appearance = StudioAppearance("")
+                let profile = try StudioArt.terminalProfile(appearance)
+                let terminal = try PropertyListSerialization.propertyList(from: profile, options: [], format: nil) as? [String: Any]
+                guard let text = terminal?["TextColor"] as? Data,
+                      try NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: text) != nil else {
+                    throw HubError("Terminal color archive could not be decoded.")
+                }
+                let art = StudioArt.render(PixelSprite.stamp(["#"], color: "#53DDA1").frames[0])
+                guard art.contains("38;2;83;221;161"), art.split(separator: "\n").count == 16,
+                      StudioArt.plain("a\u{1B}[0m") == "a[0m" else {
+                    throw HubError("ANSI rendering or text cleanup failed.")
+                }
+                let variant = OSVariant(name: "Nightglass", accent: "#AA88FF", background: "#15111A", court: ["Rook", "Iris"])
+                let destination = HubPaths.root.appendingPathComponent("Nightglass")
+                try await variant.export(from: URL(fileURLWithPath: args[1]), to: destination)
+                let branding = try Manifest(String(contentsOf: destination.appendingPathComponent("corvus-variant/branding.toml"), encoding: .utf8))
+                guard branding.read([String].self, "court") == variant.court,
+                      FileManager.default.fileExists(atPath: destination.appendingPathComponent("tracked.txt").path),
+                      !FileManager.default.fileExists(atPath: destination.appendingPathComponent("private.txt").path) else {
+                    throw HubError("OS variant did not export only committed files and the new branding.")
+                }
+                print("Verified Terminal profile, 32×32 ANSI art and isolated OS source export.")
             case "--demo-t3":
                 guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
                     throw HubError("Set an isolated CORVUS_HUB_HOME for the T3 demo.")

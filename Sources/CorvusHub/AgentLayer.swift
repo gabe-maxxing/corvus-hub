@@ -16,6 +16,15 @@ struct AgentLayer {
         let instance: String
         let model: String
         let profile: String?
+        var persona = ""
+        var figure = ""
+        var plugins: [String] = []
+
+        func dressedPrompt(_ prompt: String) -> String {
+            guard !persona.isEmpty || !figure.isEmpty else { return prompt }
+            return "Writing style: " + persona + "\nHistorical inspiration: " + figure +
+                "\nUse this for tone only. Then complete the following task.\n\n" + prompt
+        }
     }
 
     let enabled: Bool
@@ -39,7 +48,10 @@ struct AgentLayer {
                         name: config?.read(String.self, "name", section: section) ?? id,
                         subscription: config?.read(String.self, "subscription", section: section) ?? "",
                         driver: driver, instance: instance, model: model,
-                        profile: config?.read(String.self, "profile", section: section))
+                        profile: config?.read(String.self, "profile", section: section),
+                        persona: config?.read(String.self, "persona", section: section) ?? "",
+                        figure: config?.read(String.self, "historical_figure", section: section) ?? "",
+                        plugins: config?.read([String].self, "plugins", section: section) ?? [])
         }
         hasDuplicateInstances = Set(seats.map(\.instance)).count != seats.count
     }
@@ -83,7 +95,7 @@ struct AgentLayer {
             throw HubError("Invalid Corvus Agents project, instance or model.")
         }
         let json = try await Self.command(["thread", "start", project, "-", "--provider", seat.instance,
-                                            "--model", seat.model], input: prompt, control: control)
+                                            "--model", seat.model], input: seat.dressedPrompt(prompt), control: control)
         return try JSONDecoder().decode(Launch.self, from: Data(json.utf8))
     }
 
@@ -179,6 +191,7 @@ struct AgentLayer {
 }
 
 struct AgentAccountsView: View {
+    @ObservedObject var hub: Hub
     @ObservedObject var brain: BrainModel
     @Environment(\.openURL) private var openURL
     @State private var states: [String: String] = [:]
@@ -187,6 +200,7 @@ struct AgentAccountsView: View {
     @State private var loginError: String?
     @State private var phoneCode: NSImage?
     @State private var showingPhoneCode = false
+    @State private var setup: AgentLayer.Seat?
 
     var body: some View {
         List {
@@ -204,19 +218,21 @@ struct AgentAccountsView: View {
                 Button("Refresh sign-in status") { Task { await refresh() } }.disabled(checking)
             }
             Section("Seats") {
-                if brain.agentLayer.seats.isEmpty {
-                    Text("Add agent_seats entries to hub.toml and match each instance to its T3 provider.")
+                Button("Add agent…") {
+                    setup = AgentLayer.Seat(id: "", name: "", subscription: "", driver: "codex", instance: "", model: "", profile: nil)
                 }
                 ForEach(brain.agentLayer.seats) { seat in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             Text(seat.name).font(.headline)
                             Spacer()
-                            Button("Log in") { Task { await openSignIn(seat) } }
+                            Button("Set up / connect") { setup = seat }
                                 .buttonStyle(.borderless).disabled(pairing)
                         }
                         Text([seat.subscription, seat.driver, states[seat.id] ?? "Sign-in unchecked"]
                             .filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary)
+                        if !seat.figure.isEmpty { Text("Inspired by " + seat.figure).font(.caption) }
+                        if !seat.plugins.isEmpty { Text(seat.plugins.joined(separator: ", ")).font(.caption) }
                         if let credits = brain.credits.first(where: { $0.id == seat.id }) {
                             if let remaining = credits.remaining {
                                 ProgressView(value: remaining) {
@@ -231,6 +247,12 @@ struct AgentAccountsView: View {
             }
         }
         .navigationTitle("Accounts")
+        .sheet(item: $setup) { seat in
+            AgentSetupForm(hub: hub, seat: seat) { refreshed in
+                setup = nil
+                Task { await openSignIn(refreshed) }
+            }
+        }
         .sheet(isPresented: $showingPhoneCode, onDismiss: { phoneCode = nil }) {
             VStack(spacing: 16) {
                 Text("Pair your phone with Corvus Agents").font(.headline)
@@ -285,5 +307,88 @@ struct AgentAccountsView: View {
             guard !Task.isCancelled else { return }
             states[seat.id] = await layer.authStatus(for: seat)
         }
+    }
+}
+
+struct AgentSetupForm: View {
+    @ObservedObject var hub: Hub
+    @Environment(\.dismiss) private var dismiss
+    let originalID: String
+    let connect: (AgentLayer.Seat) -> Void
+    @State private var id: String
+    @State private var name: String
+    @State private var driver: String
+    @State private var instance: String
+    @State private var model: String
+    @State private var profile: String
+    @State private var persona: String
+    @State private var figure: String
+    @State private var plugins: String
+    @State private var message = ""
+
+    init(hub: Hub, seat: AgentLayer.Seat, connect: @escaping (AgentLayer.Seat) -> Void) {
+        self.hub = hub
+        self.originalID = seat.id
+        self.connect = connect
+        _id = State(initialValue: seat.id)
+        _name = State(initialValue: seat.name)
+        _driver = State(initialValue: seat.driver)
+        _instance = State(initialValue: seat.instance)
+        _model = State(initialValue: seat.model)
+        _profile = State(initialValue: seat.profile ?? "")
+        _persona = State(initialValue: seat.persona)
+        _figure = State(initialValue: seat.figure)
+        _plugins = State(initialValue: seat.plugins.joined(separator: ", "))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect agent").font(.title2.bold())
+            Form {
+                TextField("Seat ID", text: $id).disabled(!originalID.isEmpty)
+                TextField("Display name", text: $name)
+                TextField("Driver (codex, claude, cursor…)", text: $driver)
+                TextField("Provider instance ID in T3", text: $instance)
+                TextField("Model slug", text: $model)
+                TextField("CLI profile folder (optional)", text: $profile)
+                TextField("Personality", text: $persona)
+                TextField("One historical figure", text: $figure)
+                TextField("Existing plugins (comma-separated)", text: $plugins)
+            }
+            Text("Plugin names describe your setup. Manage permissions and installation in the provider.")
+                .foregroundStyle(.secondary)
+            if !message.isEmpty { Text(message).foregroundStyle(.red) }
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Button("Save only") { save(openLogin: false) }
+                Button("Save and log in") { save(openLogin: true) }.buttonStyle(.borderedProminent)
+            }
+        }.padding(24).frame(width: 520)
+    }
+
+    private func save(openLogin: Bool) {
+        let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let instance = instance.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let driver = driver.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Module.validID(id), Module.validID(driver), !instance.isEmpty, !model.isEmpty,
+              !instance.hasPrefix("-"), !model.hasPrefix("-"), persona.count <= 400, figure.count <= 100,
+              plugins.count <= 500, !hub.brain.agentLayer.seats.contains(where: {
+                  (originalID.isEmpty && $0.id == id) || ($0.id != id && $0.instance == instance)
+              }) else {
+            message = "Use a unique seat ID and provider instance, and fill in the driver and model."
+            return
+        }
+        let fields = ["name": name.isEmpty ? id : name, "driver": driver, "instance": instance, "model": model,
+                      "profile": profile, "persona": persona, "historical_figure": figure]
+        var values = fields.mapValues(Manifest.literal)
+        values["plugins"] = Manifest.literal(plugins.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        do {
+            try hub.updateConfigSection("agent_seats." + id, values: values)
+            if openLogin, let saved = hub.brain.agentLayer.seats.first(where: { $0.id == id }) {
+                connect(saved)
+            } else { dismiss() }
+        } catch { message = error.localizedDescription }
     }
 }

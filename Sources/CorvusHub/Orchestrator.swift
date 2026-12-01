@@ -259,6 +259,26 @@ final class BrainModel: ObservableObject {
         }
     }
 
+    func draftOSVariant(_ request: String) async throws -> OSVariant {
+        guard !active, request.utf8.count <= 8000, !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HubError("Enter a short description when the orchestrator is idle.")
+        }
+        active = true
+        defer { active = false }
+        let prompt = """
+        Draft branding fields only. Return a JSON object with name, accent, background and court.
+        accent and background must be six-digit hex colors. court is an array of character names.
+        Do not use tools, access files, generate code, or make changes. Use this description:
+        \(request)
+        """
+        let reply = try await orchestrator(prompt, description: "Draft OS branding", root: Self.root)
+        let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let json = text.hasPrefix("```") ? text.components(separatedBy: .newlines).dropFirst().dropLast().joined(separator: "\n") : text
+        let result = try JSONDecoder().decode(OSVariant.self, from: Data(json.utf8))
+        try result.validate()
+        return result
+    }
+
     private struct Assignment: Decodable {
         let agent: String
         let task: String

@@ -5,6 +5,43 @@ import SwiftUI
 struct PixelSprite: Codable {
     static let side=32
     var frames:[[String]] = [Array(repeating:"",count:side*side)]
+
+    static func stamp(_ pattern: [String], color: String) -> Self {
+        var sprite = Self()
+        let width = pattern.map(\.count).max() ?? 0
+        let scale = 2
+        let left = (side - width * scale) / 2
+        let top = (side - pattern.count * scale) / 2
+        for (row, line) in pattern.enumerated() {
+            for (column, pixel) in line.enumerated() where pixel == "#" {
+                for dy in 0..<scale {
+                    for dx in 0..<scale {
+                        let x = left + column * scale + dx
+                        let y = top + row * scale + dy
+                        if (0..<side).contains(x), (0..<side).contains(y) {
+                            sprite.frames[0][y * side + x] = color
+                        }
+                    }
+                }
+            }
+        }
+        return sprite
+    }
+}
+
+enum CourtArt {
+    static let names = ["corvus", "cubie", "daemon", "diogenes", "gargoyle", "harrie", "herald", "hex", "hoot",
+                        "jester", "moth", "pip", "rook", "squawk", "whitney", "wisp"]
+
+    private static let portraits = Dictionary(uniqueKeysWithValues: names.compactMap { name -> (String, NSImage)? in
+        guard let url = HubResources.bundle.url(forResource: "court-" + name, withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        return (name, image)
+    })
+
+    static func image(_ name: String) -> NSImage? {
+        portraits[name == "crow" ? "corvus" : name]
+    }
 }
 
 enum SpriteFiles {
@@ -21,8 +58,8 @@ enum SpriteFiles {
         if icon.hasPrefix("sprite:") {
             guard let file=url(String(icon.dropFirst(7))) else { return nil }
             path=file
-        } else if icon=="court:crow" || icon=="court:harrie" {
-            return court(icon)
+        } else if icon.hasPrefix("court:") {
+            return CourtArt.image(String(icon.dropFirst(6)))
         } else { return nil }
         guard let values=try? path.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
               values.isRegularFile==true,values.isSymbolicLink != true,(values.fileSize ?? Int.max)<=2_000_000 else { return nil }
@@ -62,23 +99,6 @@ enum SpriteFiles {
     static func hex(_ value:String) -> NSColor? {
         guard value.count==7,value.first=="#",let rgb=UInt32(value.dropFirst(),radix:16) else { return nil }
         return NSColor(srgbRed:Double(rgb>>16)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:1)
-    }
-
-    private static func court(_ value:String) -> NSImage {
-        let rows=value=="court:crow"
-        ? ["0000111000","0001111111","0011111100","0111111000","1111110000","0011100000","0001100000","0010100000"]
-        : ["1100000011","1110000111","1111111111","1101111011","1111111111","0111001110","0011111100","0001111000"]
-        let image=NSImage(size:NSSize(width:30,height:24),flipped:false) { _ in
-            NSColor.black.setFill()
-            for (y,row) in rows.enumerated() {
-                for (x,pixel) in row.enumerated() where pixel=="1" {
-                    NSBezierPath(rect:NSRect(x:x*3,y:(rows.count-y-1)*3,width:3,height:3)).fill()
-                }
-            }
-            return true
-        }
-        image.isTemplate=true
-        return image
     }
 
     static func snapshot() -> [String:Data] {
@@ -147,17 +167,22 @@ struct CollectionIcon: View {
     let fallback:String
     var size:CGFloat=16
     var body: some View {
-        if code.hasPrefix("emoji:") {
-            Text(code.dropFirst(6)).font(.system(size:size))
-        } else if code.hasPrefix("sprite:") || code.hasPrefix("court:") {
+        let icon = code.isEmpty ? fallback : code
+        if icon.hasPrefix("emoji:") {
+            Text(icon.dropFirst(6)).font(.system(size:size))
+        } else if icon.hasPrefix("court:") {
+            if let image = SpriteFiles.image(icon) {
+                Image(nsImage: image).resizable().interpolation(.none).scaledToFit().frame(width:size,height:size)
+            } else { Image(systemName: "person.crop.square") }
+        } else if icon.hasPrefix("sprite:") {
             TimelineView(.periodic(from:.now,by:0.25)) { context in
                 let frame=Int(context.date.timeIntervalSince1970*4)
-                if let image=SpriteFiles.image(code,frame:frame) {
+                if let image=SpriteFiles.image(icon,frame:frame) {
                     Image(nsImage:image).resizable().interpolation(.none).scaledToFit().frame(width:size,height:size)
-                } else { Image(systemName:fallback) }
+                } else { Image(systemName: "photo") }
             }
         } else {
-            Image(systemName:code.hasPrefix("sf:") ? String(code.dropFirst(3)) : fallback)
+            Image(systemName:icon.hasPrefix("sf:") ? String(icon.dropFirst(3)) : fallback)
         }
     }
 }
@@ -169,9 +194,21 @@ struct SpriteEditor: View {
     @State private var color=Color.green
     @State private var eraser=false
     @State private var message=""
+    @State private var previous: PixelSprite?
+    @State private var drawing = false
 
     var body: some View {
         Page("Sprite editor") {
+            HStack {
+                Menu("Start from template") {
+                    Button("Crow") { template(["....##.....", "...####....", "...######..", "##.####....", ".#####.....", "..###......", "...#......."]) }
+                    Button("Star") { template(["....#....", "....#....", "...###...", "#########", "..#####..", "..#...#.."]) }
+                    Button("Blank") { replace(with: PixelSprite()) }
+                }
+                Button("Undo") {
+                    if let previous { document = previous; frame = min(frame, previous.frames.count - 1); self.previous = nil }
+                }.disabled(previous == nil)
+            }
             Canvas { context,size in
                 let step=size.width/32
                 for i in 0..<1024 {
@@ -184,8 +221,9 @@ struct SpriteEditor: View {
             }.frame(width:320,height:320).gesture(DragGesture(minimumDistance:0).onChanged {
                 let x=Int($0.location.x/10),y=Int($0.location.y/10)
                 guard (0..<32).contains(x),(0..<32).contains(y) else { return }
+                if !drawing { previous = document; drawing = true }
                 document.frames[frame][y*32+x]=eraser ? "" : colorHex(color)
-            })
+            }.onEnded { _ in drawing = false })
             HStack {
                 ColorPicker("Brush",selection:$color,supportsOpacity:false)
                 Toggle("Eraser",isOn:$eraser)
@@ -193,9 +231,11 @@ struct SpriteEditor: View {
                     ForEach(document.frames.indices,id:\.self) { Text(String($0+1)).tag($0) }
                 }
                 Button("Duplicate frame") {
+                    previous = document
                     document.frames.append(document.frames[frame]);frame=document.frames.count-1
                 }.disabled(document.frames.count>=16)
                 Button("Remove frame") {
+                    previous = document
                     document.frames.remove(at:frame);frame=max(0,frame-1)
                 }.disabled(document.frames.count<=1)
             }
@@ -208,12 +248,23 @@ struct SpriteEditor: View {
         }
     }
 
+    private func template(_ rows: [String]) {
+        replace(with: PixelSprite.stamp(rows, color: colorHex(color)))
+    }
+
+    private func replace(with sprite: PixelSprite) {
+        previous = document
+        frame = 0
+        document = sprite
+    }
+
     private func load() {
         do {
             guard let url=SpriteFiles.url(name+".sprite.json") else { return }
             let sprite=try JSONDecoder().decode(PixelSprite.self,from:Data(contentsOf:url))
             guard (1...16).contains(sprite.frames.count),sprite.frames.allSatisfy({$0.count==1024}) else { throw HubError("Invalid sprite dimensions.") }
-            frame=0;document=sprite;message="Loaded "+name
+            replace(with: sprite)
+            message="Loaded "+name
         } catch { message=error.localizedDescription }
     }
 

@@ -371,6 +371,41 @@ final class Hub: ObservableObject {
         NSApp.activate(ignoringOtherApps:true)
     }
 
+    func updateStudio(_ values: [String: String]) throws {
+        try updateConfigSection("studio", values: values)
+        applyStudioAppearance()
+    }
+
+    func updateConfigSection(_ section: String, values: [String: String]) throws {
+        let heading = "[" + section + "]"
+        let disk = try String(contentsOf: configURL, encoding: .utf8)
+        guard disk == themeText else { throw HubError("Reload or save the Settings draft first.") }
+        var lines = disk.components(separatedBy: "\n")
+        if !lines.contains(where: { $0.trimmingCharacters(in: .whitespaces) == heading }) {
+            lines += ["", heading, ""]
+        }
+        let start = lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == heading }! + 1
+        for key in values.keys.sorted() {
+            let end = lines[start...].firstIndex { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") } ?? lines.count
+            let replacement = key + " = " + values[key]!
+            if let index = lines[start..<end].firstIndex(where: {
+                $0.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) == key
+            }) {
+                lines[index] = replacement
+            } else {
+                lines.insert(replacement, at: end)
+            }
+        }
+        themeText = lines.joined(separator: "\n")
+        do { try saveTheme() }
+        catch { themeText = disk; throw error }
+    }
+
+    func applyStudioAppearance() {
+        let appearance = StudioAppearance(themeText)
+        NSApp.applicationIconImage = appearance.dockIcon
+    }
+
     func updateBarSetting<T:Encodable>(_ key:String,value:T) throws {
         let disk=try String(contentsOf:configURL,encoding:.utf8)
         guard disk==themeText else { throw HubError("Reload or save the Settings draft first.") }

@@ -301,6 +301,17 @@ struct WhitneyView: View {
     @ObservedObject var hub: Hub
     var body: some View {
         Page("Whitney") {
+            HStack(spacing: 18) {
+                CollectionIcon(code: "court:whitney", fallback: "cup.and.saucer", size: 78)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("WHITNEY").font(.system(.title, design: .monospaced).bold())
+                    Text("KEEP-AWAKE WATCHDOG").font(.caption.monospaced().bold()).tracking(2)
+                }
+                Spacer()
+            }
+            .foregroundStyle(Color(hubHex: "#DEC7FF", fallback: .white))
+            .padding(18)
+            .background(Color(hubHex: "#251B32", fallback: .black), in: RoundedRectangle(cornerRadius: 10))
             if let module = hub.modules.first(where: { $0.id == "whitney" }) {
                 HStack {
                     Health(state: hub.states[module.id])

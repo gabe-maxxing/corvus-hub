@@ -1,6 +1,10 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
+    case focus = "Focus"
+    case github = "GitHub"
+    case workspace = "Workspace", notifications = "Notifications"
+    case studio = "Studio", machines = "Machines", osForge = "OS Forge"
     case folders = "Folders", sprites = "Sprites"
     case menuSettings = "Menu Bar", menuSetup = "Setup", notes = "Notes", reminders = "Reminders", forge = "App Forge"
     case accounts = "Accounts"
@@ -10,6 +14,13 @@ enum HubPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .focus: return "scope"
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .workspace: return "rectangle.grid.2x2"
+        case .notifications: return "bell.slash"
+        case .studio: return "paintpalette"
+        case .machines: return "desktopcomputer"
+        case .osForge: return "shippingbox.and.arrow.backward"
         case .folders: return "folder"
         case .sprites: return "paintbrush.pointed"
         case .menuSettings: return "menubar.rectangle"
@@ -38,32 +49,45 @@ enum HubPage: String, CaseIterable, Identifiable {
 struct HubWindow: View {
     @ObservedObject var hub: Hub
     @Environment(\.openWindow) private var openWindow
-    @State private var page: HubPage? = .chat
+    @State private var page: HubPage? = .workspace
     @State private var selectedModule: String?
     @State private var customizePage: String?
+    @AppStorage("sidebar.collapsed") private var collapsedGroups = ""
 
     var body: some View {
         NavigationSplitView {
             List(selection:$page) {
-                FolderSidebar(shelf:hub.shelf)
-                ForEach(HubPage.allCases.filter { !hub.shelf.style("page:"+$0.rawValue).hidden }.sorted {
-                    let l=hub.shelf.style("page:"+$0.rawValue),r=hub.shelf.style("page:"+$1.rawValue)
-                    if l.pinned != r.pinned { return l.pinned }
-                    if l.order != r.order { return l.order<r.order }
-                    return (HubPage.allCases.firstIndex(of:$0) ?? 0)<(HubPage.allCases.firstIndex(of:$1) ?? 0)
-                }) { item in
-                    let ref="page:"+item.rawValue
-                    let catalog=CollectionItem(id:ref,name:item.rawValue,icon:item.icon)
-                    StyledCollectionLabel(item:hub.shelf.item(ref,catalog:[catalog]),style:hub.shelf.style(ref))
-                        .tag(item)
-                        .draggable("corvus-folder:"+Manifest.literal(["member":ref]))
-                        .contextMenu { Button("Customize…") { customizePage=ref } }
+                FolderSidebar(shelf: hub.shelf, expanded: expanded("Collections"))
+                let pinned = ordered(HubPage.allCases).filter { hub.shelf.style("page:" + $0.rawValue).pinned }
+                if !pinned.isEmpty {
+                    DisclosureGroup("Pinned", isExpanded: expanded("Pinned")) { ForEach(pinned) { row($0) } }
                 }
+                let watchdogs = availableWatchdogs(excluding: pinned)
+                if !watchdogs.isEmpty {
+                    DisclosureGroup("Watch Dogs", isExpanded: expanded("System/Watchdogs")) {
+                        ForEach(watchdogs, id: \.title) { subgroup in
+                            DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
+                                ForEach(subgroup.pages) { row($0) }
+                            }
+                        }
+                    }
+                }
+                ForEach(groups, id: \.title) { group in
+                    let pages = ordered(group.pages).filter { !pinned.contains($0) }
+                    if !pages.isEmpty {
+                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
+                            ForEach(pages) { row($0) }
+                        }
+                    }
+                }
+
             }
-            .navigationTitle("Corvus Hub")
+            .navigationTitle(StudioAppearance(hub.themeText).name)
             .navigationSplitViewColumnWidth(min: 155, ideal: 175)
         } detail: {
             ZStack {
+                Color(hubHex: StudioAppearance(hub.themeText).background, fallback: .clear)
+                    .opacity(0.13).ignoresSafeArea()
                 detail
                 KeysView()
                     .opacity(page == .keys ? 1 : 0)
@@ -75,6 +99,7 @@ struct HubWindow: View {
                     .accessibilityHidden(page != .windows)
             }
         }
+        .tint(StudioAppearance(hub.themeText).tint)
         .onAppear {
             let open=openWindow
             hub.revealWindow={ open(id:"hub") }
@@ -92,8 +117,66 @@ struct HubWindow: View {
         }
     }
 
+    private func expanded(_ name: String) -> Binding<Bool> {
+        Binding {
+            !collapsedGroups.split(separator: "|").contains(Substring(name))
+        } set: { isExpanded in
+            var closed = Set(collapsedGroups.split(separator: "|").map(String.init))
+            if isExpanded { closed.remove(name) } else { closed.insert(name) }
+            collapsedGroups = closed.sorted().joined(separator: "|")
+        }
+    }
+
+    private var groups: [(title: String, pages: [HubPage])] {
+        [
+            ("Command", [.focus, .chat, .graph, .credits, .experiments, .hud]),
+            ("Create", [.studio, .sprites, .forge, .osForge]),
+            ("Workspace", [.workspace, .github, .folders, .notes, .reminders]),
+            ("System", [.machines, .modules, .keys, .windows, .presence, .add]),
+            ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
+        ]
+    }
+
+    private func availableWatchdogs(excluding pinned: [HubPage]) -> [(title: String, pages: [HubPage])] {
+        let groups: [(title: String, pages: [HubPage])] = [
+            ("AI Agents", [.accounts, .whitney]),
+            ("Wi-Fi Connection", [.harrie])
+        ]
+        return groups.compactMap { group in
+            let pages = ordered(group.pages).filter { !pinned.contains($0) }
+            return pages.isEmpty ? nil : (group.title, pages)
+        }
+    }
+
+    private func ordered(_ pages: [HubPage]) -> [HubPage] {
+        pages.filter { !hub.shelf.style("page:" + $0.rawValue).hidden }.sorted {
+            let left = hub.shelf.style("page:" + $0.rawValue).order
+            let right = hub.shelf.style("page:" + $1.rawValue).order
+            return left == right ? pages.firstIndex(of: $0)! < pages.firstIndex(of: $1)! : left < right
+        }
+    }
+
+    private func row(_ item: HubPage) -> some View {
+        let ref = "page:" + item.rawValue
+        let characterIcons: [HubPage: String] = [.harrie: "court:harrie", .whitney: "court:whitney", .accounts: "court:corvus"]
+        let labels: [HubPage: String] = [.workspace: "Home", .hud: "Battleship", .harrie: "Harrie 0 · Wi-Fi"]
+        let fallback = CollectionItem(id: ref, name: labels[item] ?? item.rawValue,
+                                      icon: characterIcons[item] ?? item.icon)
+        return StyledCollectionLabel(item: hub.shelf.item(ref, catalog: [fallback]), style: hub.shelf.style(ref))
+            .tag(item)
+            .draggable("corvus-folder:" + Manifest.literal(["member": ref]))
+            .contextMenu { Button("Customize…") { customizePage = ref } }
+    }
+
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
+        case .focus: FocusView(bar: hub.menuBar, hub: hub)
+        case .github: GitHubWorkspace(hub: hub)
+        case .workspace: WorkspaceLaunchView(hub: hub)
+        case .notifications: NotificationManagerView(hub: hub)
+        case .studio: StudioView(hub: hub)
+        case .machines: MachinesView(hub: hub)
+        case .osForge: OSForgeView(hub: hub)
         case .folders: CollectionPage(hub:hub,shelf:hub.shelf)
         case .sprites: SpriteEditor()
         case .menuSettings: MenuSettingsView(bar:hub.menuBar)
@@ -103,7 +186,7 @@ struct HubWindow: View {
         case .forge: ForgeView(hub:hub)
         case .chat: BrainChatView(brain:hub.brain)
         case .graph: GraphView(brain:hub.brain)
-        case .accounts: AgentAccountsView(brain: hub.brain)
+        case .accounts: AgentAccountsView(hub: hub, brain: hub.brain)
         case .credits: UsageView(brain:hub.brain)
         case .experiments: ExperimentsView(brain:hub.brain)
         case .hud:

@@ -77,13 +77,14 @@ struct BarPopover: View {
 
     private var wifi: some View {
         VStack(alignment:.leading,spacing:8) {
+            HarrieBrand(compact: true)
             LabeledContent("Connection",value:bar.sensors.wifi ?? hub.network)
             LabeledContent("Signal",value:bar.sensors.rssi.map { "\($0) dBm" } ?? "Unavailable")
-            LabeledContent("Harrie",value:hub.harrieStatus)
+            LabeledContent("Wi-Fi watchdog",value:hub.harrieStatus)
             LabeledContent("IPv4 tunnel",value:bar.sensors.vpn ? "Detected" : "Undetected")
             LabeledContent("Nightfall SSH",value:hub.nightfall)
             Button("Reconnect to saved hotspot") { bar.reconnect() }.disabled(bar.reconnecting)
-            Button("Open Harrie settings") { bar.open(.harrie) }
+            Button("Open Harrie 0") { bar.open(.harrie) }
         }
     }
 
@@ -97,9 +98,10 @@ struct BarPopover: View {
 
     private var control: some View {
         VStack(alignment:.leading,spacing:8) {
-            Picker("Lock-in mode",selection:Binding(get:{bar.preferences.mode},set:{bar.set("lock_in_mode",$0)})) {
-                ForEach(["Open","Focus","Deep work"],id:\.self) { Text($0) }
+            Picker("Corvus Focus",selection:Binding(get:{CorvusFocus.current(bar.preferences.mode).rawValue},set:{bar.set("lock_in_mode",$0)})) {
+                ForEach(CorvusFocus.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
+            Button("Open Corvus Focus") { bar.open(.focus) }
             let marker=HubPaths.root.appendingPathComponent("notify.off")
             Button(FileManager.default.fileExists(atPath:marker.path) ? "Keep notification kill switch on" : "Turn notification kill switch on") {
                 do {
