@@ -25,4 +25,5 @@ jobs:
           mkdir "$RUNNER_TEMP/feed"
           cp "$RUNNER_TEMP/assets/"*.zip "$RUNNER_TEMP/feed/"
           head -n1 "$RUNNER_TEMP/test-keys" | "$SPARKLE_DIR/bin/generate_appcast" --maximum-deltas 0 --ed-key-file - "$RUNNER_TEMP/feed"
+          head -n1 "$RUNNER_TEMP/test-keys" | "$SPARKLE_DIR/bin/sign_update" --verify --ed-key-file - "$RUNNER_TEMP/feed/appcast.xml"
           grep -q 'sparkle:edSignature=' "$RUNNER_TEMP/feed/appcast.xml"

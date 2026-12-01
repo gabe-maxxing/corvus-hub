@@ -51,6 +51,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            ./scripts/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
             app="$PWD/historical/dist/Corvus Hub.app"
             (cd historical && ./scripts/build-app.sh)
             if [[ -n "$APPLE_DEVELOPER_ID" ]]; then
@@ -71,7 +72,6 @@ jobs:
           ./scripts/package-release.sh "$app" "$TAG" release
       - name: Generate signed GitHub Pages appcast
         id: feed
-        if: github.event_name == 'push'
         env:
           TAG: ${{ steps.version.outputs.tag }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -81,7 +81,12 @@ jobs:
           cp release/*.zip "$RUNNER_TEMP/appcast/"
           printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/generate_appcast" \
             --maximum-deltas 0 --ed-key-file - --download-url-prefix "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/" "$RUNNER_TEMP/appcast"
-          grep -q 'sparkle:edSignature=' "$RUNNER_TEMP/appcast/appcast.xml"
+          appcast="$RUNNER_TEMP/appcast/appcast.xml"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/sign_update" --ed-key-file - "$appcast"
+          fi
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/sign_update" --verify --ed-key-file - "$appcast"
+          grep -q 'sparkle:edSignature=' "$appcast"
           cp "$RUNNER_TEMP/appcast/appcast.xml" pages/
           echo 'pages=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
