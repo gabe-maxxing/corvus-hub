@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -60,6 +61,46 @@ enum Demos {
                     try await CollectionExport.bundle(Collections.desk,modules,at:URL(fileURLWithPath:args[1]))
                     print("Exported Desk Git bundle.")
                 }
+            case "--demo-os-variant":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil, args.count == 2 else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME and provide a Noctis checkout.")
+                }
+                let destination = HubPaths.root.appendingPathComponent("Nightglass")
+                let variant = OSVariant(name: "Nightglass", accent: "#AA88FF", background: "#15111A", court: ["Rook", "Iris"])
+                try await variant.export(from: URL(fileURLWithPath: args[1]), to: destination)
+                let console = try String(contentsOf: destination.appendingPathComponent("src/console.rs"), encoding: .utf8)
+                let shell = try String(contentsOf: destination.appendingPathComponent("src/shell.rs"), encoding: .utf8)
+                guard console.contains("0xAA88FF"), console.contains("0x15111A"), console.contains("NIGHTGLASS"),
+                      shell.contains("Rook | Iris") else {
+                    throw HubError("The chosen source does not match the Noctis branding adapter.")
+                }
+                print(destination.path)
+            case "--demo-studio":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil, args.count == 2 else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME and provide a Git fixture checkout.")
+                }
+                let appearance = StudioAppearance("")
+                let profile = try StudioArt.terminalProfile(appearance)
+                let terminal = try PropertyListSerialization.propertyList(from: profile, options: [], format: nil) as? [String: Any]
+                guard let text = terminal?["TextColor"] as? Data,
+                      try NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: text) != nil else {
+                    throw HubError("Terminal color archive could not be decoded.")
+                }
+                let art = StudioArt.render(PixelSprite.stamp(["#"], color: "#53DDA1").frames[0])
+                guard art.contains("38;2;83;221;161"), art.split(separator: "\n").count == 16,
+                      StudioArt.plain("a\u{1B}[0m") == "a[0m" else {
+                    throw HubError("ANSI rendering or text cleanup failed.")
+                }
+                let variant = OSVariant(name: "Nightglass", accent: "#AA88FF", background: "#15111A", court: ["Rook", "Iris"])
+                let destination = HubPaths.root.appendingPathComponent("Nightglass")
+                try await variant.export(from: URL(fileURLWithPath: args[1]), to: destination)
+                let branding = try Manifest(String(contentsOf: destination.appendingPathComponent("corvus-variant/branding.toml"), encoding: .utf8))
+                guard branding.read([String].self, "court") == variant.court,
+                      FileManager.default.fileExists(atPath: destination.appendingPathComponent("tracked.txt").path),
+                      !FileManager.default.fileExists(atPath: destination.appendingPathComponent("private.txt").path) else {
+                    throw HubError("OS variant did not export only committed files and the new branding.")
+                }
+                print("Verified Terminal profile, 32×32 ANSI art and isolated OS source export.")
             case "--demo-t3":
                 guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
                     throw HubError("Set an isolated CORVUS_HUB_HOME for the T3 demo.")

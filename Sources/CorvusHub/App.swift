@@ -33,6 +33,12 @@ struct CorvusHubApp: App {
         }
         .defaultSize(width: 1050, height: 700)
         .commands {
+            CommandMenu("Corvus") {
+                Button("Corvus Studio") { delegate.hub.requestPage(.studio) }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                Button("Virtual machines") { delegate.hub.requestPage(.machines) }
+                    .keyboardShortcut("m", modifiers: [.command, .option])
+            }
             #if canImport(Sparkle)
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { delegate.updater?.checkForUpdates(nil) }
@@ -70,6 +76,7 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         hub.bootstrap()
+        hub.applyStudioAppearance()
         hub.menuBar.start()
     }
     func application(_ application:NSApplication, open urls:[URL]) {

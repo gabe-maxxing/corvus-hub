@@ -59,6 +59,10 @@ Agent task and ETA reports come from reporters. Metered network status comes fro
 
 Read [STATUS.md](STATUS.md) to report agent status and [MODULES.md](MODULES.md) to write a module. The Hub source is [MIT licensed](LICENSE). Third-party tools remain separately distributed under their own licenses.
 
+## Corvus Studio
+
+Customize the Hub, make sprites and terminal art, open VMware guests, or draft an OS branding variant. [Studio guide](STUDIO.md).
+
 ## Corvus Agents
 
 The optional T3 route runs the orchestrator and delegates in named provider instances and links their threads in Hub. [Set up the agent layer](AGENT_LAYER.md).

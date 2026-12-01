@@ -5,6 +5,28 @@ import SwiftUI
 struct PixelSprite: Codable {
     static let side=32
     var frames:[[String]] = [Array(repeating:"",count:side*side)]
+
+    static func stamp(_ pattern: [String], color: String) -> Self {
+        var sprite = Self()
+        let width = pattern.map(\.count).max() ?? 0
+        let scale = 2
+        let left = (side - width * scale) / 2
+        let top = (side - pattern.count * scale) / 2
+        for (row, line) in pattern.enumerated() {
+            for (column, pixel) in line.enumerated() where pixel == "#" {
+                for dy in 0..<scale {
+                    for dx in 0..<scale {
+                        let x = left + column * scale + dx
+                        let y = top + row * scale + dy
+                        if (0..<side).contains(x), (0..<side).contains(y) {
+                            sprite.frames[0][y * side + x] = color
+                        }
+                    }
+                }
+            }
+        }
+        return sprite
+    }
 }
 
 enum SpriteFiles {
@@ -169,9 +191,21 @@ struct SpriteEditor: View {
     @State private var color=Color.green
     @State private var eraser=false
     @State private var message=""
+    @State private var previous: PixelSprite?
+    @State private var drawing = false
 
     var body: some View {
         Page("Sprite editor") {
+            HStack {
+                Menu("Start from template") {
+                    Button("Crow") { template(["....##.....", "...####....", "...######..", "##.####....", ".#####.....", "..###......", "...#......."]) }
+                    Button("Star") { template(["....#....", "....#....", "...###...", "#########", "..#####..", "..#...#.."]) }
+                    Button("Blank") { replace(with: PixelSprite()) }
+                }
+                Button("Undo") {
+                    if let previous { document = previous; frame = min(frame, previous.frames.count - 1); self.previous = nil }
+                }.disabled(previous == nil)
+            }
             Canvas { context,size in
                 let step=size.width/32
                 for i in 0..<1024 {
@@ -184,8 +218,9 @@ struct SpriteEditor: View {
             }.frame(width:320,height:320).gesture(DragGesture(minimumDistance:0).onChanged {
                 let x=Int($0.location.x/10),y=Int($0.location.y/10)
                 guard (0..<32).contains(x),(0..<32).contains(y) else { return }
+                if !drawing { previous = document; drawing = true }
                 document.frames[frame][y*32+x]=eraser ? "" : colorHex(color)
-            })
+            }.onEnded { _ in drawing = false })
             HStack {
                 ColorPicker("Brush",selection:$color,supportsOpacity:false)
                 Toggle("Eraser",isOn:$eraser)
@@ -193,9 +228,11 @@ struct SpriteEditor: View {
                     ForEach(document.frames.indices,id:\.self) { Text(String($0+1)).tag($0) }
                 }
                 Button("Duplicate frame") {
+                    previous = document
                     document.frames.append(document.frames[frame]);frame=document.frames.count-1
                 }.disabled(document.frames.count>=16)
                 Button("Remove frame") {
+                    previous = document
                     document.frames.remove(at:frame);frame=max(0,frame-1)
                 }.disabled(document.frames.count<=1)
             }
@@ -208,12 +245,23 @@ struct SpriteEditor: View {
         }
     }
 
+    private func template(_ rows: [String]) {
+        replace(with: PixelSprite.stamp(rows, color: colorHex(color)))
+    }
+
+    private func replace(with sprite: PixelSprite) {
+        previous = document
+        frame = 0
+        document = sprite
+    }
+
     private func load() {
         do {
             guard let url=SpriteFiles.url(name+".sprite.json") else { return }
             let sprite=try JSONDecoder().decode(PixelSprite.self,from:Data(contentsOf:url))
             guard (1...16).contains(sprite.frames.count),sprite.frames.allSatisfy({$0.count==1024}) else { throw HubError("Invalid sprite dimensions.") }
-            frame=0;document=sprite;message="Loaded "+name
+            replace(with: sprite)
+            message="Loaded "+name
         } catch { message=error.localizedDescription }
     }
 
