@@ -301,7 +301,11 @@ struct NotificationManagerView: View {
         let path: String
         switch source {
         case "Mail clients":
-            NSWorkspace.shared.open(URL(string: "mailto:")!)
+            if let client = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "mailto:")!) {
+                NSWorkspace.shared.open(client)
+            } else {
+                message = "No default mail client is available."
+            }
             return
         case "WhatsApp": path = "/Applications/WhatsApp.app"
         case "iMessage": path = "/System/Applications/Messages.app"
