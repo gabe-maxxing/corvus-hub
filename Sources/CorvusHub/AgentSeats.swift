@@ -77,16 +77,22 @@ struct AgentSeat: Identifiable {
     let cost: Double?
     let credit: String?
     let node: String?
+    let t3Thread: String?
 
     @MainActor static func read(brain: BrainModel, reports: [Report]) -> [Self] {
         let local = (try? brain.store?.query("""
-            SELECT n.*,e.ctrl AS latest_ctrl,e.body AS latest_body,e.created_at AS latest_at
+            SELECT n.*,e.ctrl AS latest_ctrl,e.body AS latest_body,e.created_at AS latest_at,
+                   remote.id AS t3_id,remote.status AS t3_status
             FROM nodes n LEFT JOIN envelopes e ON e.sequence=(
               SELECT sequence FROM envelopes x WHERE x.parent_id=n.id OR x.parent_id IN (
                 SELECT req.id FROM envelopes req WHERE req.parent_id=n.id AND req.ctrl='REQ'
               ) ORDER BY sequence DESC LIMIT 1
             )
-            WHERE n.type='chat' AND n.status='running' ORDER BY n.created_at DESC LIMIT 100
+            LEFT JOIN edges remote_link ON remote_link.source=n.id AND remote_link.kind='parent_of'
+                 AND remote_link.target LIKE 't3:%'
+            LEFT JOIN nodes remote ON remote.id=remote_link.target
+            WHERE n.type='chat' AND n.status='running' AND n.id NOT LIKE 't3:%'
+            ORDER BY n.created_at DESC LIMIT 100
             """)) ?? []
         let freshness=Date().addingTimeInterval(-86_400)
         let active=reports.filter { $0.task?.isEmpty == false && ($0.progress ?? 0)<100 && $0.updated>freshness }
@@ -97,11 +103,11 @@ struct AgentSeat: Identifiable {
             let envelope=row["latest_body"].flatMap { try? JSONDecoder().decode(Envelope.self,from:Data($0.utf8)) }
             let started=Double(row["created_at"] ?? "").map(Date.init(timeIntervalSince1970:))
             let last=Double(row["latest_at"] ?? "").map(Date.init(timeIntervalSince1970:)) ?? started ?? .distantPast
-            seats.append(Self(id:id,agent:agent,task:row["raw_text"] ?? "",step:report?.step ?? row["latest_ctrl"],
+            seats.append(Self(id:id,agent:agent,task:row["raw_text"] ?? "",step:row["t3_status"] ?? report?.step ?? row["latest_ctrl"],
                               progress:report?.progress,eta:report?.eta,etaSeconds:report?.etaSeconds,
                               started:started,last:last,bus:envelope.map { $0.ctrl+" · "+String($0.payload.prefix(180)) },
                               tokensPerMinute:report?.tokensPerMinute,cost:report?.cost ?? Double(row["cost"] ?? ""),
-                              credit:credit(agent,report,brain.credits),node:id))
+                              credit:credit(agent,report,brain.credits),node:row["t3_id"] ?? id,t3Thread:row["t3_id"]))
         }
         let represented=Set(seats.map(\.agent))
         for report in active where !represented.contains(report.id) {
@@ -112,7 +118,7 @@ struct AgentSeat: Identifiable {
                               progress:report.progress,eta:report.eta,etaSeconds:report.etaSeconds,started:report.startedAt.map(Date.init(timeIntervalSince1970:)),
                               last:time ?? report.updated,bus:env.map { $0.ctrl+" · "+String($0.payload.prefix(180)) },
                               tokensPerMinute:report.tokensPerMinute,cost:report.cost,credit:credit(report.id,report,brain.credits),
-                              node:recent?["id"].map { "bus:"+$0 }))
+                              node:recent?["id"].map { "bus:"+$0 },t3Thread:nil))
         }
         return seats.sorted {
             let a = $0.etaSeconds ?? parseETA($0.eta) ?? .infinity

@@ -60,6 +60,39 @@ enum Demos {
                     try await CollectionExport.bundle(Collections.desk,modules,at:URL(fileURLWithPath:args[1]))
                     print("Exported Desk Git bundle.")
                 }
+            case "--demo-t3":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME for the T3 demo.")
+                }
+                let config = try String(contentsOf: HubPaths.root.appendingPathComponent("hub.toml"), encoding: .utf8)
+                brain.configure(config)
+                guard brain.agentLayer.enabled else { throw HubError("Enable the T3 route for this fixture.") }
+                for seat in brain.agentLayer.seats {
+                    print(seat.name + " · " + (await brain.agentLayer.authStatus(for: seat)))
+                }
+                let prior = Set(try db.query("SELECT id FROM nodes WHERE id LIKE 't3:%'").compactMap { $0["id"] })
+                let seat = try brain.agentLayer.seat(for: "hub")
+                brain.send("Reply with CORVUS READY followed by CHECK OK. Do not use any tools.",
+                           agents: [seat.id], noise: 0, experiment: true)
+                while brain.active { try await Task.sleep(for: .milliseconds(200)) }
+                guard brain.error.isEmpty else { throw HubError(brain.error) }
+                let rows = try db.query("SELECT id,status FROM nodes WHERE id LIKE 't3:%' AND type='chat'")
+                guard let id = rows.first(where: { row in
+                    row["status"] == "completed" && row["id"].map { !prior.contains($0) } == true
+                })?["id"],
+                      try db.query("SELECT source FROM edges WHERE target=? AND kind='parent_of'", [id]).count == 1 else {
+                    throw HubError("T3 thread graph projection is missing.")
+                }
+                let experiments = try db.query("""
+                    SELECT 1 FROM experiments x
+                    JOIN edges e ON e.source=x.id AND e.kind='parent_of'
+                    JOIN nodes n ON n.id=e.target AND n.status='completed'
+                    WHERE x.acknowledged=1 AND x.agent=?
+                    """, [seat.id])
+                guard !experiments.isEmpty, AgentLayer.threadURL(node: id) != nil else {
+                    throw HubError("T3 delegation did not produce its crow record and replay URL.")
+                }
+                print("Verified T3-backed Hub graph, bus and crow experiment for " + id)
             case "--demo-agents":
                 let local = !args.contains("--live")
                 let noise: Int

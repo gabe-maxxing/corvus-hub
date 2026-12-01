@@ -23,6 +23,14 @@ enum Commands {
                 environment.removeValue(forKey:key)
             }
         }
+        if URL(fileURLWithPath: executable).lastPathComponent == "t3" {
+            for key in ["CORVUS_BUS_TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY", "OPENAI_ADMIN_KEY",
+                        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_ADMIN_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
+                        "CODEX_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY", "CURSOR_API_KEY",
+                        "T3CODE_LAN", "T3CODE_TAILSCALE_SERVE", "T3CODE_DEV_AUTH_TOKEN", "T3CODE_BOOTSTRAP_FD"] {
+                environment.removeValue(forKey: key)
+            }
+        }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GH_PROMPT_DISABLED"] = "1"
         process.environment = environment
@@ -570,19 +578,28 @@ final class Hub: ObservableObject {
             command = [executable.path, "--harrie-watch", config.path, state.path, String(getpid())]
         }
         let process = try Commands.process(command, in: workingDirectory(module))
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
-            Task { @MainActor in self?.append(String(decoding: data, as: UTF8.self), to: id) }
+        let pipe: Pipe?
+        if id == "corvus-agents" {
+            // T3's foreground banner contains a one-time pairing credential.
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            pipe = nil
+        } else {
+            let logs = Pipe()
+            process.standardOutput = logs
+            process.standardError = logs
+            logs.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                if data.isEmpty { handle.readabilityHandler = nil; return }
+                Task { @MainActor in self?.append(String(decoding: data, as: UTF8.self), to: id) }
+            }
+            pipe = logs
         }
         process.terminationHandler = { [weak self] finished in
             Task { @MainActor in self?.finish(id, process: finished) }
         }
         do { try process.run() }
-        catch { pipe.fileHandleForReading.readabilityHandler = nil; throw error }
+        catch { pipe?.fileHandleForReading.readabilityHandler = nil; throw error }
         processes[id] = Job(process: process, group: Commands.group(for: process))
         states[id] = "Running"
     }
@@ -742,6 +759,13 @@ final class Hub: ObservableObject {
     """
 
     static let builtins: [String: String] = [
+        "corvus-agents": """
+        name = "Corvus Agents"
+        version = "0.1.13"
+        source = "local:t3"
+        start = ["t3", "serve", "--host", "127.0.0.1", "--port", "41278", "--base-dir", "state", "--no-browser"]
+        status = ["/usr/bin/curl", "--fail", "--silent", "--show-error", "--noproxy", "*", "--output", "/dev/null", "--write-out", "T3 HTTP %{http_code}", "http://127.0.0.1:41278/"]
+        """,
         "keys": """
         name = "Keys"
         version = "0.1.0"

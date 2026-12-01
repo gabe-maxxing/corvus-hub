@@ -59,6 +59,10 @@ Agent task and ETA reports come from reporters. Metered network status comes fro
 
 Read [STATUS.md](STATUS.md) to report agent status and [MODULES.md](MODULES.md) to write a module. The Hub source is [MIT licensed](LICENSE). Third-party tools remain separately distributed under their own licenses.
 
+## Corvus Agents
+
+The optional T3 route runs the orchestrator and delegates in named provider instances and links their threads in Hub. [Set up the agent layer](AGENT_LAYER.md).
+
 ## Brain, orchestrator and integrations
 
 The main window opens on **Orchestrator**. Use **Delegate** to select Codex or Claude Code, enable **Auto-plan** to let the orchestrator choose up to two subtasks, or configure an API agent with the provider's environment variables. Hub keeps its history, graph, bus and experiment rows in `~/.corvus/brain.db`. See [BUS.md](BUS.md), [CROW.md](CROW.md) and [FORGE.md](FORGE.md).
