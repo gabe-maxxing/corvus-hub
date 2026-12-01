@@ -64,21 +64,19 @@ struct HubWindow: View {
                 }
                 ForEach(groups, id: \.title) { group in
                     let pages = ordered(group.pages).filter { !pinned.contains($0) }
-                    let watchdogs = group.title == "System" ? availableWatchdogs(excluding: pinned) : []
-                    if !pages.isEmpty || !watchdogs.isEmpty {
+                    if !pages.isEmpty {
                         DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
-                            if !watchdogs.isEmpty {
-                                DisclosureGroup("Watch Dogs", isExpanded: expanded("System/Watchdogs")) {
-                                    DisclosureGroup("Watch Dog Monitors", isExpanded: expanded("System/Watchdogs/Monitors")) {
-                                        ForEach(watchdogs, id: \.title) { subgroup in
-                                            DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
-                                                ForEach(subgroup.pages) { row($0) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             ForEach(pages) { row($0) }
+                        }
+                    }
+                }
+                let watchdogs = availableWatchdogs(excluding: pinned)
+                if !watchdogs.isEmpty {
+                    DisclosureGroup("Watch Dogs", isExpanded: expanded("System/Watchdogs")) {
+                        ForEach(watchdogs, id: \.title) { subgroup in
+                            DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
+                                ForEach(subgroup.pages) { row($0) }
+                            }
                         }
                     }
                 }
@@ -133,14 +131,14 @@ struct HubWindow: View {
             ("Command", [.focus, .chat, .graph, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
             ("Workspace", [.workspace, .github, .folders, .notes, .reminders]),
-            ("System", [.machines, .modules, .keys, .windows, .whitney, .presence, .add]),
+            ("System", [.machines, .modules, .keys, .windows, .presence, .add]),
             ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
         ]
     }
 
     private func availableWatchdogs(excluding pinned: [HubPage]) -> [(title: String, pages: [HubPage])] {
         let groups: [(title: String, pages: [HubPage])] = [
-            ("AI Agents", [.accounts]),
+            ("AI Agents", [.accounts, .whitney]),
             ("Wi-Fi Connection", [.harrie])
         ]
         return groups.compactMap { group in

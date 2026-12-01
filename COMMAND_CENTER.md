@@ -2,7 +2,7 @@
 
 Hub opens on Workspace with shortcuts for DuckDuckGo, Compound, Finder and System Settings. Each standard sidebar group and the Collections group can fold independently. Nested custom folders keep their existing controls.
 
-**System → Watch Dogs → Watch Dog Monitors** groups AI Agents and Wi-Fi Connection (Harrie 0). Whitney has its own page under System. Each level folds independently. Corvus Court portraits are available in Studio and in the appearance picker for folders and pages.
+**Watch Dogs** is a top-level sidebar folder. AI Agents contains Accounts and Whitney. Wi-Fi Connection contains Harrie 0. Each level folds independently. Corvus Court portraits are available in Studio and in the appearance picker for folders and pages.
 
 ## Focus
 
