@@ -9,6 +9,33 @@ enum Demos {
             brain.open()
             guard let db=brain.store else { throw HubError(brain.error) }
             switch args.first {
+            case "--demo-personal-selection":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME for the personal selection demo.")
+                }
+                for kind in ["note", "reminder"] {
+                    try db.run("INSERT INTO selections VALUES(?,?)", [kind, "fixture"])
+                    try db.put(BrainNode(id: kind + ":known", type: kind, agent: "icloud", raw_text: "Existing", project: "fixture"))
+                    try db.put(BrainNode(id: kind + ":unrelated", type: kind, agent: "icloud", raw_text: "Other", project: "other"))
+                }
+                try PersonalSync.migrateItemSelections(in: db)
+                for kind in ["note", "reminder"] {
+                    try db.put(BrainNode(id: kind + ":later", type: kind, agent: "icloud", raw_text: "Later", project: "fixture"))
+                }
+                try PersonalSync.migrateItemSelections(in: db)
+                let migrated = try db.query("SELECT integration,id FROM selections WHERE integration IN ('note:item','reminder:item') ORDER BY integration")
+                guard migrated == [["integration":"note:item", "id":"known"],["integration":"reminder:item", "id":"known"]] else {
+                    throw HubError("Legacy migration selected unrelated or future iCloud items.")
+                }
+                try db.run("INSERT INTO selections VALUES('note:item','other-folder')")
+                try PersonalSync.writeItemSelection(in: db, kind: "note", visible: ["known", "fresh"], selected: ["fresh"])
+                let chosen = try db.query("SELECT id FROM selections WHERE integration='note:item' ORDER BY id").compactMap { $0["id"] }
+                let removed = try db.query("SELECT id FROM nodes WHERE id='note:known'")
+                let unrelated = try db.query("SELECT id FROM nodes WHERE id='note:unrelated'")
+                guard chosen == ["fresh", "other-folder"], removed.isEmpty, unrelated.count == 1 else {
+                    throw HubError("Per-item changes affected another selection or failed to remove the unchecked copy.")
+                }
+                print("Verified migration, explicit selection and removal scoped to a single source.")
             case "--demo-collections":
                 guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
                     throw HubError("Set an isolated CORVUS_HUB_HOME for the collections demo.")
