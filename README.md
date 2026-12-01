@@ -2,7 +2,9 @@
 
 Corvus Hub is a native macOS 14+ app for Apple Silicon. It manages local tools through declarative modules and shows agent progress and system health in a menu bar app and the Battleship HUD.
 
-Corvus Hub v0.4.1 adds seven native menu-bar items. The full Battleship panel opens on demand. See the menu-bar cleanup and configuration guide. [SETUP.md](SETUP.md)
+Corvus Hub v0.4.2 adds nested folders, Desk bundles, appearance settings and a sprite editor. [Folders and bundles](FOLDERS.md)
+
+The seven native menu-bar items remain available. The full Battleship panel opens on demand. See the menu-bar cleanup and configuration guide. [SETUP.md](SETUP.md)
 
 ## Build and open
 

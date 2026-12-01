@@ -8,6 +8,58 @@ enum Demos {
             brain.open()
             guard let db=brain.store else { throw HubError(brain.error) }
             switch args.first {
+            case "--demo-collections":
+                guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
+                    throw HubError("Set an isolated CORVUS_HUB_HOME for the collections demo.")
+                }
+                var cfg=try Manifest()
+                Collections.write(Collections.desk,into:&cfg)
+                let modules=try ["windows","keys","whitney"].map { id -> Module in
+                    Module(id:id,folder:HubPaths.modules.appendingPathComponent(id),manifest:try Manifest(Hub.builtins[id] ?? ""))
+                }
+                var folder=HubFolder(id:"workspace",name:"Workspace",bundle:false,menuBar:false,members:["folder:desk","module:keys"])
+                Collections.write(folder,into:&cfg)
+                let folders=Collections.folders(cfg)
+                try Collections.validate(folders)
+                guard Collections.modules(in:folder,folders:folders,modules:modules).map(\.id)==["windows","keys","whitney"] else {
+                    throw HubError("Nested references failed to deduplicate.")
+                }
+                let refs=modules.map { CollectionItem(id:"module:"+$0.id,name:$0.name,icon:"shippingbox") }
+                try Collections.graph(folders,named:Dictionary(uniqueKeysWithValues:refs.map{($0.id,$0)}),config:cfg,db:db)
+                guard try db.query("SELECT target FROM edges WHERE source='collection:desk' AND kind='contains'").count==3 else {
+                    throw HubError("Desk graph is incomplete.")
+                }
+                var cyclic=cfg
+                folder.members=["folder:workspace"]
+                Collections.write(folder,into:&cyclic)
+                var rejected=false
+                do { try Collections.validate(Collections.folders(cyclic)) } catch { rejected=true }
+                guard rejected else { throw HubError("Cycle was accepted.") }
+                let sha=try await CollectionExport.snapshot(CollectionSnapshot(sections:cfg.sections,sprites:[:]))
+                let restored=try await CollectionExport.restore(sha)
+                guard restored.sections==cfg.sections else { throw HubError("Snapshot changed configuration.") }
+                print("Verified Desk graph, shared membership, cycle rejection and Git snapshot "+sha+".")
+                let hub=Hub()
+                let testModule=Module(id:"sleeper",folder:HubPaths.modules.appendingPathComponent("sleeper"),
+                                      manifest:try Manifest(#"start = ["/bin/sleep","8"]"#))
+                try FileManager.default.createDirectory(at:testModule.folder,withIntermediateDirectories:true)
+                hub.modules=[testModule]
+                let first=HubFolder(id:"test-a",name:"Test A",bundle:true,menuBar:false,members:["module:sleeper"])
+                let second=HubFolder(id:"test-b",name:"Test B",bundle:true,menuBar:false,members:["module:sleeper"])
+                var settings=try Manifest()
+                Collections.write(first,into:&settings);Collections.write(second,into:&settings)
+                hub.shelf.load(settings.source)
+                for (test,starting) in [(first,true),(second,true),(first,false),(second,false)] {
+                    hub.runBundle(test,start:starting)
+                    while hub.shelf.runningBundle != nil { try await Task.sleep(for:.milliseconds(50)) }
+                    let expected=(test.id==second.id && !starting) ? "Stopped" : "Running"
+                    guard hub.states[testModule.id]==expected else { throw HubError("Shared bundle ownership failed.") }
+                }
+                print("Shared module stayed running for its second owner and stopped after the last owner.")
+                if args.count>1 {
+                    try await CollectionExport.bundle(Collections.desk,modules,at:URL(fileURLWithPath:args[1]))
+                    print("Exported Desk Git bundle.")
+                }
             case "--demo-agents":
                 let local = !args.contains("--live")
                 let noise: Int

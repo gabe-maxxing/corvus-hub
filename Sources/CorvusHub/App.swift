@@ -36,6 +36,8 @@ struct CorvusHubApp: App {
 @MainActor
 final class HubDelegate: NSObject, NSApplicationDelegate {
     let hub = Hub()
+    private var ready=false
+    private var pendingURLs:[URL]=[]
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.count==3, CommandLine.arguments[1]=="--menu-screenshots" {
             let directory=URL(fileURLWithPath:CommandLine.arguments[2])
@@ -52,7 +54,13 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
         hub.menuBar.start()
     }
     func application(_ application:NSApplication, open urls:[URL]) {
-        if urls.contains(where:{$0.scheme=="corvus-hub" && $0.host=="battleship"}) { hub.hud.show() }
+        for url in urls where url.scheme=="corvus-hub" {
+            if url.host=="battleship" { hub.hud.show() }
+            if url.host=="folder" {
+                let id=url.lastPathComponent
+                if Module.validID(id),hub.shelf.folders.contains(where:{$0.id==id}) { hub.shelf.open("folder:"+id) }
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }

@@ -128,6 +128,11 @@ enum Commands {
 @MainActor
 final class Hub: ObservableObject {
     let brain = BrainModel()
+    lazy var shelf = CollectionShelf(self)
+    @Published var requestModule: String?
+    private var bundleOwners: [String:Set<String>] = [:]
+    private var bundleLaunched = Set<String>()
+    private var bundleModules: [String:Module] = [:]
     lazy var menuBar = MenuBarController(hub:self)
     @Published var agentSeats:[AgentSeat] = []
     @Published var requestedPage:HubPage?
@@ -182,6 +187,7 @@ final class Hub: ObservableObject {
         } catch { notices["Settings"] = error.localizedDescription }
         reload()
         brain.open()
+        shelf.load(themeText)
         personal.bind(brain)
         brain.configure(themeText)
         hud.configureHotKey(enabled: theme.hotkey)
@@ -285,6 +291,10 @@ final class Hub: ObservableObject {
     }
 
     func whitney(_ action: String, module: Module) {
+        if action != "status",bundleOwners[module.id]?.isEmpty == false {
+            shelf.message="Whitney belongs to an active bundle. Stop the bundle first."
+            return
+        }
         guard !busy.contains(module.id) else { return }
         busy.insert(module.id)
         Task {
@@ -325,14 +335,21 @@ final class Hub: ObservableObject {
     func loadTheme() throws {
         let text = try String(contentsOf: configURL, encoding: .utf8)
         themeText = text
-        theme = Theme(try Manifest(text))
+        let parsed=try Manifest(text)
+        try Collections.validate(Collections.folders(parsed))
+        try validateBundleEdits(parsed)
+        theme = Theme(parsed)
+        shelf.load(text)
     }
 
     func saveTheme() throws {
         guard !themeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw HubError("Settings are empty.") }
         let parsed = try Manifest(themeText)
+        try Collections.validate(Collections.folders(parsed))
+        try validateBundleEdits(parsed)
         try HubPaths.write(themeText, to: configURL)
         theme = Theme(parsed)
+        shelf.load(themeText)
         brain.configure(themeText)
         hud.configureHotKey(enabled: theme.hotkey)
         hud.place()
@@ -415,6 +432,10 @@ final class Hub: ObservableObject {
     }
 
     func act(_ action: String, module: Module) {
+        if ["start","stop","restart"].contains(action),bundleOwners[module.id]?.isEmpty == false {
+            shelf.message="This module belongs to an active bundle. Stop the bundle first."
+            return
+        }
         if module.id == "whitney", ["start", "stop", "restart", "status"].contains(action) { whitney(action, module: module); return }
         guard !busy.contains(module.id) else { return }
         busy.insert(module.id)
@@ -435,6 +456,98 @@ final class Hub: ObservableObject {
                 append(error.localizedDescription + "\n", to: module.id)
                 if processes[module.id] == nil { states[module.id] = "Failed" }
             }
+        }
+    }
+
+    func validateBundleEdits(_ config:Manifest) throws {
+        if hasActiveBundle || shelf.runningBundle != nil {
+            let folders=Collections.folders(config)
+            guard shelf.folders.elementsEqual(folders,by:{
+                $0.id==$1.id && $0.members==$1.members && $0.bundle==$1.bundle
+            }) else { throw HubError("Stop active bundles before changing folder membership.") }
+        }
+    }
+
+    var hasActiveBundle: Bool { bundleOwners.values.contains { !$0.isEmpty } }
+
+    func bundleStatus(_ folder:HubFolder) -> String {
+        let ids=Collections.modules(in:folder,folders:shelf.folders,modules:modules).map(\.id)
+        if ids.contains(where:{ ["Failed","Crashed"].contains(states[$0]) }) { return "Failed" }
+        if bundleOwners.values.contains(where:{ $0.contains(folder.id) }) {
+            return ids.allSatisfy({ ["Running","Status OK"].contains(states[$0]) }) ? "Running" : "Partial"
+        }
+        return "Idle"
+    }
+
+    func runBundle(_ folder:HubFolder,start shouldStart:Bool) {
+        guard (!shouldStart || folder.bundle),shelf.runningBundle==nil else { return }
+        let current=Collections.modules(in:folder,folders:shelf.folders,modules:modules)
+        let members: [Module]
+        if shouldStart { members=current }
+        else {
+            let preferred=current.map(\.id)
+            let owned=Set(bundleOwners.filter { $0.value.contains(folder.id) }.keys)
+            let ids=preferred.filter { owned.contains($0) } + owned.subtracting(preferred).sorted()
+            members=ids.compactMap { bundleModules[$0] }
+        }
+        guard !members.isEmpty,!members.contains(where:{busy.contains($0.id)}) else {
+            shelf.message="This bundle is empty or a module is busy."
+            return
+        }
+        shelf.runningBundle=folder.id
+        busy.formUnion(members.map(\.id))
+        Task {
+            defer {
+                shelf.runningBundle=nil
+                busy.subtract(members.map(\.id))
+            }
+            var errors:[String]=[]
+            let ordered=shouldStart ? members : Array(members.reversed())
+            for module in ordered {
+                do {
+                    if shouldStart {
+                        if bundleOwners[module.id]?.contains(folder.id)==true,
+                           ["Running","Status OK"].contains(states[module.id]) { continue }
+                        let hasOwner=bundleOwners[module.id]?.isEmpty == false
+                        if processes[module.id]==nil && (!hasOwner || !["Running","Status OK"].contains(states[module.id])) {
+                            if module.id=="whitney" {
+                                let observation=try await Commands.run(module.command("status"),timeout:15)
+                                if !observation.hasPrefix("ON") {
+                                    _=try await Commands.run(module.command("start"),timeout:15)
+                                    bundleLaunched.insert(module.id)
+                                }
+                                states[module.id]="Running"
+                            } else if module.id=="windows",!module.command("status").isEmpty,
+                                      (try? await Commands.run(module.command("status"),in:workingDirectory(module),timeout:5)) != nil {
+                                states[module.id]="Status OK"
+                            } else if !module.command("start").isEmpty {
+                                try start(module)
+                                bundleLaunched.insert(module.id)
+                            } else {
+                                _=try await Commands.run(module.command("status"),in:workingDirectory(module),timeout:15)
+                                states[module.id]="Status OK"
+                            }
+                        }
+                        bundleModules[module.id]=module
+                        bundleOwners[module.id,default:[]].insert(folder.id)
+                    } else if bundleOwners[module.id]?.contains(folder.id)==true {
+                        let shared=(bundleOwners[module.id]?.count ?? 0)>1
+                        if !shared,bundleLaunched.contains(module.id) {
+                            try await stop(module)
+                            bundleLaunched.remove(module.id)
+                        }
+                        bundleOwners[module.id]?.remove(folder.id)
+                        if bundleOwners[module.id]?.isEmpty==true {
+                            bundleOwners.removeValue(forKey:module.id)
+                            bundleModules.removeValue(forKey:module.id)
+                        }
+                    }
+                } catch {
+                    states[module.id]="Failed"
+                    errors.append(module.name+": "+error.localizedDescription)
+                }
+            }
+            shelf.message=errors.isEmpty ? (shouldStart ? "Bundle started." : "Bundle stopped.") : errors.joined(separator:"\n")
         }
     }
 
@@ -479,6 +592,7 @@ final class Hub: ObservableObject {
         guard !stopped.contains(id) else { return }
         Commands.signal(SIGKILL, process: job.process, group: job.group)
         processes.removeValue(forKey: id)
+        bundleLaunched.remove(id)
         states[id] = process.terminationStatus == 0 ? "Stopped" : "Crashed"
         append("Process exited (\(process.terminationStatus)).\n", to: id)
     }
@@ -507,6 +621,9 @@ final class Hub: ObservableObject {
     }
 
     func shutdown() async {
+        if bundleLaunched.contains("whitney"),let module=bundleModules["whitney"] {
+            _=try? await Commands.run(module.command("stop"),timeout:6)
+        }
         Commands.interruptAll()
         brain.interruptRunning()
         metricsTask?.cancel()

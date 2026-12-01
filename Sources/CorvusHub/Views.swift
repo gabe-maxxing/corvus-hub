@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
+    case folders = "Folders", sprites = "Sprites"
     case menuSettings = "Menu Bar", menuSetup = "Setup", notes = "Notes", reminders = "Reminders", forge = "App Forge"
     case chat = "Orchestrator", graph = "Graph", credits = "Credits", experiments = "Crow experiments"
     case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
@@ -8,6 +9,8 @@ enum HubPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .folders: return "folder"
+        case .sprites: return "paintbrush.pointed"
         case .menuSettings: return "menubar.rectangle"
         case .menuSetup: return "checklist"
         case .notes: return "note.text"
@@ -35,11 +38,25 @@ struct HubWindow: View {
     @Environment(\.openWindow) private var openWindow
     @State private var page: HubPage? = .chat
     @State private var selectedModule: String?
+    @State private var customizePage: String?
 
     var body: some View {
         NavigationSplitView {
-            List(HubPage.allCases, selection: $page) { item in
-                Label(item.rawValue, systemImage: item.icon).tag(item)
+            List(selection:$page) {
+                FolderSidebar(shelf:hub.shelf)
+                ForEach(HubPage.allCases.filter { !hub.shelf.style("page:"+$0.rawValue).hidden }.sorted {
+                    let l=hub.shelf.style("page:"+$0.rawValue),r=hub.shelf.style("page:"+$1.rawValue)
+                    if l.pinned != r.pinned { return l.pinned }
+                    if l.order != r.order { return l.order<r.order }
+                    return (HubPage.allCases.firstIndex(of:$0) ?? 0)<(HubPage.allCases.firstIndex(of:$1) ?? 0)
+                }) { item in
+                    let ref="page:"+item.rawValue
+                    let catalog=CollectionItem(id:ref,name:item.rawValue,icon:item.icon)
+                    StyledCollectionLabel(item:hub.shelf.item(ref,catalog:[catalog]),style:hub.shelf.style(ref))
+                        .tag(item)
+                        .draggable("corvus-folder:"+Manifest.literal(["member":ref]))
+                        .contextMenu { Button("Customize…") { customizePage=ref } }
+                }
             }
             .navigationTitle("Corvus Hub")
             .navigationSplitViewColumnWidth(min: 155, ideal: 175)
@@ -60,6 +77,13 @@ struct HubWindow: View {
             let open=openWindow
             hub.revealWindow={ open(id:"hub") }
             if let requested=hub.requestedPage { page=requested; hub.requestedPage=nil }
+            if let requested=hub.requestModule { selectedModule=requested;hub.requestModule=nil }
+        }
+        .onChange(of:hub.requestModule) { _,requested in
+            if let requested { selectedModule=requested;hub.requestModule=nil }
+        }
+        .sheet(isPresented:Binding(get:{customizePage != nil},set:{if !$0 {customizePage=nil}})) {
+            if let customizePage { StyleEditor(shelf:hub.shelf,reference:customizePage).id(customizePage) }
         }
         .onChange(of:hub.requestedPage) { _, requested in
             if let requested { page=requested; hub.requestedPage=nil }
@@ -68,6 +92,8 @@ struct HubWindow: View {
 
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
+        case .folders: CollectionPage(hub:hub,shelf:hub.shelf)
+        case .sprites: SpriteEditor()
         case .menuSettings: MenuSettingsView(bar:hub.menuBar)
         case .menuSetup: MenuSetupView()
         case .notes: PersonalView(sync:hub.personal,brain:hub.brain,kind:"note")

@@ -24,7 +24,11 @@ struct BrainChatView: View {
                     ForEach(brain.entries) { node in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.agent == "hub" ? "Orchestrator" : node.agent.capitalized).font(.caption.bold())
-                            Text(node.raw_text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(node.raw_text).textSelection(.enabled)
+                            let member = node.id.hasPrefix("collection:") ? "folder:"+String(node.id.dropFirst(11)) :
+                                node.id.hasPrefix("collection-item:") ? String(node.id.dropFirst(16)) : "node:"+node.id
+                            Label("Drag to a folder",systemImage:"folder.badge.plus")
+                                .font(.caption).draggable("corvus-folder:"+Manifest.literal(["member":member])).frame(maxWidth: .infinity, alignment: .leading)
                         }.padding(10).background(.quaternary.opacity(0.35),in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
@@ -111,7 +115,11 @@ struct GraphView: View {
                             if !children.isEmpty { Text("Connections").font(.headline) }
                             ForEach(children.indices,id:\.self) { index in
                                 let edge = children[index]
-                                Button(edge.kind + " · " + (rows.first { $0.id == edge.target }?.agent ?? edge.target)) { selected = edge.target }
+                                let target=rows.first { $0.id==edge.target }
+                                let label=target.map {
+                                    edge.kind=="contains" ? String($0.raw_text.split(separator:"\n").first ?? Substring($0.agent)) : $0.agent
+                                } ?? edge.target
+                                Button(edge.kind+" · "+label) { selected=edge.target }
                             }
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(10)
                     }.frame(minWidth:220,idealWidth:270)
@@ -192,12 +200,12 @@ struct GraphWeb: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.selection = select
-        struct GraphNode: Encodable { let id: String; let agent: String; let type: String; let status: String }
+        struct GraphNode: Encodable { let id: String; let agent: String; let type: String; let status: String; let label: String }
         struct GraphData: Encodable { let nodes: [GraphNode]; let edges: [BrainEdge] }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         context.coordinator.pending = try? encoder.encode(GraphData(nodes:nodes.map {
-            GraphNode(id:$0.id,agent:$0.agent,type:$0.type,status:$0.status)
+            GraphNode(id:$0.id,agent:$0.agent,type:$0.type,status:$0.status,label:["folder","bundle","module"].contains($0.type) ? String($0.raw_text.split(separator:"\n").first ?? "") : $0.agent)
         },edges:edges))
         context.coordinator.update(view)
     }

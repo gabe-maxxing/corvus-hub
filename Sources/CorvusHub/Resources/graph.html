@@ -21,13 +21,13 @@ window.updateGraph=function(data){
  const color=d3.scaleOrdinal(agents,d3.schemeTableau10);
  const line=layer.append('g').selectAll('line').data(links).join('line');
  const dots=layer.append('g').selectAll('circle').data(nodes).join('circle')
-   .attr('r',n=>n.id==='hub:root'?12:n.type==='chat'?8:5)
+   .attr('r',n=>n.id==='hub:root'?12:['chat','folder','bundle'].includes(n.type)?8:5)
    .attr('fill',n=>['failed','timeout','NACK'].includes(n.status)?'#ec6565':color(n.agent))
    .attr('tabindex',0).attr('aria-label',n=>n.agent+' '+n.type)
    .on('click',(_,n)=>window.webkit.messageHandlers.selectNode.postMessage(n.id))
    .on('keydown',(e,n)=>{if(e.key==='Enter'||e.key===' ')window.webkit.messageHandlers.selectNode.postMessage(n.id);});
  dots.append('title').text(n=>n.agent+' · '+n.type+' · '+n.status);
- const labels=layer.append('g').selectAll('text').data(nodes.filter(n=>n.type==='chat'||n.type==='agent')).join('text').text(n=>n.id==='hub:root'?'Orchestrator':n.agent);
+ const labels=layer.append('g').selectAll('text').data(nodes.filter(n=>['chat','agent','folder','bundle'].includes(n.type))).join('text').text(n=>n.id==='hub:root'?'Orchestrator':n.label);
  simulation=d3.forceSimulation(nodes)
    .force('links',d3.forceLink(links).id(n=>n.id).distance(44).strength(.55))
    .force('charge',d3.forceManyBody().strength(-38))
