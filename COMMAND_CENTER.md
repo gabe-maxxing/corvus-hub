@@ -2,6 +2,8 @@
 
 Hub opens on Workspace with shortcuts for DuckDuckGo, Compound, Finder and System Settings. Each standard sidebar group and the Collections group can fold independently. Nested custom folders keep their existing controls.
 
+**System → Watchdogs** groups AI Agents, Wi-Fi Connection (Harrie 0), and Keep Awake (Whitney). Each level folds independently. Corvus Court portraits are available in Studio and in the appearance picker for folders and pages.
+
 ## Focus
 
 Open **Command → Focus** or take the Focus shortcut on Workspace. Choose Open, Focus, or Deep work. The selection is shared with the menu-bar Control view. Use **Manage macOS Focus** to administer the system’s separate notification rules.

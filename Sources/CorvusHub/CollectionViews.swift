@@ -336,8 +336,11 @@ struct StyleEditor: View {
                     do { if let icon=try SpriteFiles.importImage() { draft.icon=icon } }
                     catch { message=error.localizedDescription }
                 }
-                Button("Crow") { draft.icon="court:crow" }
-                Button("Harrie") { draft.icon="court:harrie" }
+                Menu("Corvus Court") {
+                    ForEach(CourtArt.names, id: \.self) { name in
+                        Button(name.capitalized) { draft.icon = "court:" + name }
+                    }
+                }
                 CollectionIcon(code:draft.icon,fallback:"folder")
             }
             TextField("Color hex",text:$draft.color)

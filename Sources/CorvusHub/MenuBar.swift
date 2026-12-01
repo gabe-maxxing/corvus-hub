@@ -242,7 +242,12 @@ final class MenuBarController: NSObject, ObservableObject {
     private func menuIcon(_ sprite:NSImage) -> NSImage {
         let image=NSImage(size:NSSize(width:16,height:16),flipped:false) { rect in
             NSGraphicsContext.current?.imageInterpolation = .none
-            sprite.draw(in:rect,from:.zero,operation:.sourceOver,fraction:1)
+            let pixels = sprite.size
+            guard pixels.width > 0, pixels.height > 0 else { return false }
+            let scale = min(rect.width / pixels.width, rect.height / pixels.height)
+            let size = NSSize(width: pixels.width * scale, height: pixels.height * scale)
+            let target = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+            sprite.draw(in:target,from:.zero,operation:.sourceOver,fraction:1)
             return true
         }
         image.isTemplate=sprite.isTemplate
@@ -283,26 +288,11 @@ final class MenuBarController: NSObject, ObservableObject {
     }
 
     private func pixel(_ item: BarItem) -> NSImage? {
-        let rows: [String]
         switch item {
-        case .harrie:
-            rows=["1100000011","1110000111","1111111111","1101111011","1111111111","0111001110","0011111100","0001111000"]
-        case .agents:
-            rows=["0000111000","0001111111","0011111100","0111111000","1111110000","0011100000","0001100000","0010100000"]
-        default: return nil
+        case .harrie: SpriteFiles.image("court:harrie").map(menuIcon)
+        case .agents: SpriteFiles.image("court:corvus").map(menuIcon)
+        default: nil
         }
-        let image=NSImage(size:NSSize(width:15,height:12),flipped:false) { _ in
-            NSColor.black.setFill()
-            for (y,row) in rows.enumerated() {
-                for (x,pixel) in row.enumerated() where pixel=="1" {
-                    NSBezierPath(rect:NSRect(x:Double(x)*1.5,y:Double(rows.count-y-1)*1.5,width:1.5,height:1.5)).fill()
-                }
-            }
-            return true
-        }
-        image.isTemplate=true
-        image.accessibilityDescription=item.title
-        return image
     }
 
     private func pct(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(0))) }

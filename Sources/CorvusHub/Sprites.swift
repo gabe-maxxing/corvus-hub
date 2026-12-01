@@ -29,6 +29,21 @@ struct PixelSprite: Codable {
     }
 }
 
+enum CourtArt {
+    static let names = ["corvus", "cubie", "daemon", "diogenes", "gargoyle", "harrie", "herald", "hex", "hoot",
+                        "jester", "moth", "pip", "rook", "squawk", "whitney", "wisp"]
+
+    private static let portraits = Dictionary(uniqueKeysWithValues: names.compactMap { name -> (String, NSImage)? in
+        guard let url = HubResources.bundle.url(forResource: "court-" + name, withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        return (name, image)
+    })
+
+    static func image(_ name: String) -> NSImage? {
+        portraits[name == "crow" ? "corvus" : name]
+    }
+}
+
 enum SpriteFiles {
     static var folder:URL { HubPaths.root.appendingPathComponent("sprites",isDirectory:true) }
 
@@ -43,8 +58,8 @@ enum SpriteFiles {
         if icon.hasPrefix("sprite:") {
             guard let file=url(String(icon.dropFirst(7))) else { return nil }
             path=file
-        } else if icon=="court:crow" || icon=="court:harrie" {
-            return court(icon)
+        } else if icon.hasPrefix("court:") {
+            return CourtArt.image(String(icon.dropFirst(6)))
         } else { return nil }
         guard let values=try? path.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
               values.isRegularFile==true,values.isSymbolicLink != true,(values.fileSize ?? Int.max)<=2_000_000 else { return nil }
@@ -84,23 +99,6 @@ enum SpriteFiles {
     static func hex(_ value:String) -> NSColor? {
         guard value.count==7,value.first=="#",let rgb=UInt32(value.dropFirst(),radix:16) else { return nil }
         return NSColor(srgbRed:Double(rgb>>16)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:1)
-    }
-
-    private static func court(_ value:String) -> NSImage {
-        let rows=value=="court:crow"
-        ? ["0000111000","0001111111","0011111100","0111111000","1111110000","0011100000","0001100000","0010100000"]
-        : ["1100000011","1110000111","1111111111","1101111011","1111111111","0111001110","0011111100","0001111000"]
-        let image=NSImage(size:NSSize(width:30,height:24),flipped:false) { _ in
-            NSColor.black.setFill()
-            for (y,row) in rows.enumerated() {
-                for (x,pixel) in row.enumerated() where pixel=="1" {
-                    NSBezierPath(rect:NSRect(x:x*3,y:(rows.count-y-1)*3,width:3,height:3)).fill()
-                }
-            }
-            return true
-        }
-        image.isTemplate=true
-        return image
     }
 
     static func snapshot() -> [String:Data] {
@@ -169,17 +167,22 @@ struct CollectionIcon: View {
     let fallback:String
     var size:CGFloat=16
     var body: some View {
-        if code.hasPrefix("emoji:") {
-            Text(code.dropFirst(6)).font(.system(size:size))
-        } else if code.hasPrefix("sprite:") || code.hasPrefix("court:") {
+        let icon = code.isEmpty ? fallback : code
+        if icon.hasPrefix("emoji:") {
+            Text(icon.dropFirst(6)).font(.system(size:size))
+        } else if icon.hasPrefix("court:") {
+            if let image = SpriteFiles.image(icon) {
+                Image(nsImage: image).resizable().interpolation(.none).scaledToFit().frame(width:size,height:size)
+            } else { Image(systemName: "person.crop.square") }
+        } else if icon.hasPrefix("sprite:") {
             TimelineView(.periodic(from:.now,by:0.25)) { context in
                 let frame=Int(context.date.timeIntervalSince1970*4)
-                if let image=SpriteFiles.image(code,frame:frame) {
+                if let image=SpriteFiles.image(icon,frame:frame) {
                     Image(nsImage:image).resizable().interpolation(.none).scaledToFit().frame(width:size,height:size)
-                } else { Image(systemName:fallback) }
+                } else { Image(systemName: "photo") }
             }
         } else {
-            Image(systemName:code.hasPrefix("sf:") ? String(code.dropFirst(3)) : fallback)
+            Image(systemName:icon.hasPrefix("sf:") ? String(icon.dropFirst(3)) : fallback)
         }
     }
 }

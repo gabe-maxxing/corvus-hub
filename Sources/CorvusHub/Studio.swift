@@ -224,8 +224,11 @@ struct StudioView: View {
                     HStack {
                         TextField("Dock icon · SF Symbol, court:crow or sprite:file", text: $appearance.icon)
                         Menu("Choose icon") {
-                            Button("Court Crow") { appearance.icon = "court:crow" }
-                            Button("Court Harrie") { appearance.icon = "court:harrie" }
+                            Menu("Corvus Court") {
+                                ForEach(CourtArt.names, id: \.self) { name in
+                                    Button(name.capitalized) { appearance.icon = "court:" + name }
+                                }
+                            }
                             ForEach(spriteFiles, id: \.self) { file in
                                 Button(file) { appearance.icon = "sprite:" + file }
                             }

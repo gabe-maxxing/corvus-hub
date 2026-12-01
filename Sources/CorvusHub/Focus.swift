@@ -83,7 +83,6 @@ struct HarrieBrand: View {
         HStack(spacing: compact ? 10 : 18) {
             if let sprite = SpriteFiles.image("court:harrie") {
                 Image(nsImage: sprite)
-                    .renderingMode(.template)
                     .resizable()
                     .interpolation(.none)
                     .scaledToFit()

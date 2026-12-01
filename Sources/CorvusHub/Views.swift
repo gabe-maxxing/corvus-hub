@@ -62,8 +62,20 @@ struct HubWindow: View {
                 }
                 ForEach(groups, id: \.title) { group in
                     let pages = ordered(group.pages).filter { !pinned.contains($0) }
-                    if !pages.isEmpty {
-                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) { ForEach(pages) { row($0) } }
+                    let watchdogs = group.title == "System" ? availableWatchdogs(excluding: pinned) : []
+                    if !pages.isEmpty || !watchdogs.isEmpty {
+                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
+                            if !watchdogs.isEmpty {
+                                DisclosureGroup("Watchdogs", isExpanded: expanded("System/Watchdogs")) {
+                                    ForEach(watchdogs, id: \.title) { subgroup in
+                                        DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
+                                            ForEach(subgroup.pages) { row($0) }
+                                        }
+                                    }
+                                }
+                            }
+                            ForEach(pages) { row($0) }
+                        }
                     }
                 }
             }
@@ -114,12 +126,24 @@ struct HubWindow: View {
 
     private var groups: [(title: String, pages: [HubPage])] {
         [
-            ("Command", [.focus, .chat, .graph, .accounts, .credits, .experiments, .hud]),
+            ("Command", [.focus, .chat, .graph, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
             ("Workspace", [.workspace, .folders, .notes, .reminders]),
-            ("System", [.machines, .modules, .keys, .windows, .harrie, .whitney, .presence, .add]),
+            ("System", [.machines, .modules, .keys, .windows, .presence, .add]),
             ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
         ]
+    }
+
+    private func availableWatchdogs(excluding pinned: [HubPage]) -> [(title: String, pages: [HubPage])] {
+        let groups: [(title: String, pages: [HubPage])] = [
+            ("AI Agents", [.accounts]),
+            ("Wi-Fi Connection", [.harrie]),
+            ("Keep Awake", [.whitney])
+        ]
+        return groups.compactMap { group in
+            let pages = ordered(group.pages).filter { !pinned.contains($0) }
+            return pages.isEmpty ? nil : (group.title, pages)
+        }
     }
 
     private func ordered(_ pages: [HubPage]) -> [HubPage] {
@@ -132,7 +156,9 @@ struct HubWindow: View {
 
     private func row(_ item: HubPage) -> some View {
         let ref = "page:" + item.rawValue
-        let fallback = CollectionItem(id: ref, name: item == .harrie ? "Harrie 0 · Wi-Fi" : item.rawValue, icon: item.icon)
+        let characterIcons: [HubPage: String] = [.harrie: "court:harrie", .whitney: "court:whitney", .accounts: "court:corvus"]
+        let fallback = CollectionItem(id: ref, name: item == .harrie ? "Harrie 0 · Wi-Fi" : item.rawValue,
+                                      icon: characterIcons[item] ?? item.icon)
         return StyledCollectionLabel(item: hub.shelf.item(ref, catalog: [fallback]), style: hub.shelf.style(ref))
             .tag(item)
             .draggable("corvus-folder:" + Manifest.literal(["member": ref]))
