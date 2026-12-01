@@ -66,10 +66,12 @@ struct HubWindow: View {
                     if !pages.isEmpty || !watchdogs.isEmpty {
                         DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
                             if !watchdogs.isEmpty {
-                                DisclosureGroup("Watchdogs", isExpanded: expanded("System/Watchdogs")) {
-                                    ForEach(watchdogs, id: \.title) { subgroup in
-                                        DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
-                                            ForEach(subgroup.pages) { row($0) }
+                                DisclosureGroup("Watch Dogs", isExpanded: expanded("System/Watchdogs")) {
+                                    DisclosureGroup("Watch Dog Monitors", isExpanded: expanded("System/Watchdogs/Monitors")) {
+                                        ForEach(watchdogs, id: \.title) { subgroup in
+                                            DisclosureGroup(subgroup.title, isExpanded: expanded("System/Watchdogs/" + subgroup.title)) {
+                                                ForEach(subgroup.pages) { row($0) }
+                                            }
                                         }
                                     }
                                 }
@@ -129,7 +131,7 @@ struct HubWindow: View {
             ("Command", [.focus, .chat, .graph, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
             ("Workspace", [.workspace, .folders, .notes, .reminders]),
-            ("System", [.machines, .modules, .keys, .windows, .presence, .add]),
+            ("System", [.machines, .modules, .keys, .windows, .whitney, .presence, .add]),
             ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
         ]
     }
@@ -137,8 +139,7 @@ struct HubWindow: View {
     private func availableWatchdogs(excluding pinned: [HubPage]) -> [(title: String, pages: [HubPage])] {
         let groups: [(title: String, pages: [HubPage])] = [
             ("AI Agents", [.accounts]),
-            ("Wi-Fi Connection", [.harrie]),
-            ("Keep Awake", [.whitney])
+            ("Wi-Fi Connection", [.harrie])
         ]
         return groups.compactMap { group in
             let pages = ordered(group.pages).filter { !pinned.contains($0) }
