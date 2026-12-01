@@ -2,7 +2,7 @@ import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
     case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
-    case whitney = "Whitney", presence = "Presence", add = "Add module", settings = "Settings"
+    case whitney = "Whitney", harrie = "Harrie", presence = "Presence", add = "Add module", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -10,6 +10,7 @@ enum HubPage: String, CaseIterable, Identifiable {
         case .modules: return "shippingbox"
         case .keys: return "keyboard"
         case .windows: return "macwindow.on.rectangle"
+        case .harrie: return "personalhotspot"
         case .whitney: return "cup.and.saucer"
         case .presence: return "music.note"
         case .add: return "plus.app"
@@ -58,6 +59,7 @@ struct HubWindow: View {
                 .background(.black)
         case .modules: ModuleList(hub: hub, selection: $selectedModule)
         case .keys, .windows: Color.clear
+        case .harrie: HarrieView(hub: hub)
         case .whitney: WhitneyView(hub: hub)
         case .presence:
             Page("Presence") {

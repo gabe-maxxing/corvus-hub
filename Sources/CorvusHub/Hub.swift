@@ -105,6 +105,7 @@ final class Hub: ObservableObject {
     @Published var agents: [Report] = []
     @Published var samples: [Metric] = []
     @Published var nightfall = "Checking"
+    @Published var harrieStatus = "Stopped"
     @Published var network = "Checking"
     @Published var hudExpanded = false
     @Published var hudVisible = false
@@ -164,12 +165,23 @@ final class Hub: ObservableObject {
                     if samples.count > 60 { samples.removeFirst() }
                     previous = current
                     refreshReports()
+                    refreshHarrie()
                     if ticks % 10 == 0 { probeNightfall(); scheduleWhitney() }
                     ticks += 1
                     try? await Task.sleep(for: .seconds(2))
                 }
             }
         }
+    }
+
+    private func refreshHarrie() {
+        let state = states["harrie"] ?? "Stopped"
+        guard state == "Running", let module = modules.first(where: { $0.id == "harrie" }) else {
+            if harrieStatus != state { harrieStatus = state }
+            return
+        }
+        let status = (try? String(contentsOf: module.folder.appendingPathComponent("watch.status"), encoding: .utf8)) ?? "Checking"
+        if harrieStatus != status { harrieStatus = status }
     }
 
     private func probeNightfall() {
@@ -358,7 +370,18 @@ final class Hub: ObservableObject {
     private func start(_ module: Module) throws {
         if processes[module.id] != nil { return }
         let id = module.id
-        let process = try Commands.process(module.command("start"), in: workingDirectory(module))
+        var command = module.command("start")
+        if id == "harrie", command == ["@hub", "--harrie-watch"] {
+            guard let executable = Bundle.main.executableURL, let config = module.config else {
+                throw HubError("Harrie needs a module config file.")
+            }
+            let ssid = (try? Manifest(String(contentsOf: config, encoding: .utf8)))?.read(String.self, "ssid") ?? ""
+            guard HarrieWatch.validSSID(ssid) else { throw HubError("Save the exact hotspot name before starting Harrie.") }
+            let state = module.folder.appendingPathComponent("watch.status")
+            try HubPaths.write("Checking", to: state)
+            command = [executable.path, "--harrie-watch", config.path, state.path, String(getpid())]
+        }
+        let process = try Commands.process(command, in: workingDirectory(module))
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -562,6 +585,18 @@ final class Hub: ObservableObject {
         [settings.stop_hour]
         type = "integer"
         default = 18
+        """,
+        "harrie": """
+        name = "Harrie"
+        version = "0.1.0"
+        source = "builtin:harrie"
+        start = ["@hub", "--harrie-watch"]
+        config = "settings.toml"
+
+        [settings.ssid]
+        label = "iPhone hotspot name"
+        type = "string"
+        default = ""
         """,
         "presence": """
         name = "Presence"

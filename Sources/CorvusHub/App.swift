@@ -4,6 +4,19 @@ import Charts
 import SwiftUI
 
 @main
+enum CorvusEntry {
+    @MainActor static func main() async {
+        let arguments = CommandLine.arguments
+        if arguments.dropFirst().first == "--harrie-watch" {
+            guard arguments.count == 5, let parent = pid_t(arguments[4]) else { return }
+            await HarrieWatch.run(config: URL(fileURLWithPath: arguments[2]),
+                                  state: URL(fileURLWithPath: arguments[3]), parent: parent)
+        } else {
+            CorvusHubApp.main()
+        }
+    }
+}
+
 struct CorvusHubApp: App {
     @NSApplicationDelegateAdaptor(HubDelegate.self) private var delegate
 
@@ -185,6 +198,7 @@ struct HUDDetails: View {
                     Text(hub.network)
                     Text("Nightfall · \(hub.nightfall)").foregroundStyle(hub.nightfall == "Online" ? green : amber)
                 }
+                Text("Harrie · " + hub.harrieStatus).foregroundStyle(amber)
                 HStack(spacing: 12) {
                     metric("CPU", \.cpu)
                     metric("RAM", \.ram)
