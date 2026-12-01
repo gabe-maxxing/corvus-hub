@@ -8,7 +8,7 @@ enum BarItem: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .system: return "CPU · RAM · Disk"
-        case .harrie: return "Harrie Wi-Fi"
+        case .harrie: return "Harrie 0 Wi-Fi"
         case .control: return "Corvus Control"
         default: return rawValue.capitalized
         }

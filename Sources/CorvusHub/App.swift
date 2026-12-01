@@ -196,7 +196,7 @@ struct HUDDetails: View {
                     Text("Nightfall · \(hub.nightfall)").foregroundStyle(hub.nightfall == "Online" ? green : amber)
                 }
                 CreditStrip(brain:hub.brain)
-                Text("Harrie · " + hub.harrieStatus).foregroundStyle(amber)
+                Text("Harrie 0 · Wi-Fi · " + hub.harrieStatus).foregroundStyle(amber)
                 HStack(spacing: 12) {
                     metric("CPU", \.cpu)
                     metric("RAM", \.ram)

@@ -142,11 +142,12 @@ struct HarrieView: View {
     @State private var message = ""
 
     var body: some View {
-        Page("Harrie") {
-            Text("Reconnect to your saved iPhone hotspot when the Mac loses its network route. Start Harrie after entering the exact hotspot name.")
+        Page("Network") {
+            HarrieBrand()
+            Text("Harrie 0 brings back your saved iPhone hotspot when the Mac loses its route. Enter the exact hotspot name, then start the watchdog.")
                 .foregroundStyle(.secondary)
             if let module = hub.modules.first(where: { $0.id == "harrie" }) {
-                LabeledContent("Watchdog", value: hub.harrieStatus)
+                LabeledContent("Wi-Fi watchdog", value: hub.harrieStatus)
                 LabeledContent("Corvus Nightfall", value: hub.nightfall)
                 HarrieTailnetView()
                 Toggle("Restore a previously connected tailnet after Wi-Fi loss", isOn: Binding {
@@ -158,10 +159,10 @@ struct HarrieView: View {
                 if !message.isEmpty { Text(message).foregroundStyle(.red) }
                 SchemaView(hub: hub, module: module)
                 HStack {
-                    Button("Start watching") { hub.act("start", module: module) }
+                    Button("Start Wi-Fi watchdog") { hub.act("start", module: module) }
                         .buttonStyle(.borderedProminent)
                         .disabled(hub.states[module.id] == "Running" || hub.busy.contains(module.id))
-                    Button("Stop watching") { hub.act("stop", module: module) }
+                    Button("Stop Wi-Fi watchdog") { hub.act("stop", module: module) }
                         .disabled(hub.states[module.id] != "Running" || hub.busy.contains(module.id))
                 }
                 if let log = hub.logs[module.id] {

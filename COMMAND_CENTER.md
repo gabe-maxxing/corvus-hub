@@ -2,13 +2,17 @@
 
 Hub opens on Workspace with shortcuts for DuckDuckGo, Compound, Finder and System Settings. Each standard sidebar group and the Collections group can fold independently. Nested custom folders keep their existing controls.
 
+## Focus
+
+Open **Command → Focus** or take the Focus shortcut on Workspace. Choose Open, Focus, or Deep work. The selection is shared with the menu-bar Control view. Use **Manage macOS Focus** to administer the system’s separate notification rules.
+
 ## Background services
 
 Start Docker Desktop from Workspace or Battleship. Hub reports the `desktop-linux` Docker context and counts running containers. The launch requests a hidden window. Use **Options → Remove from Dock** for pinned shortcuts, and **System Settings → Desktop & Dock** to hide recent apps. Running Chrome or Docker can still show their normal Dock icon.
 
 For agent browsing, start the dedicated Corvus Chrome profile from Workspace and sign in yourself. The separate profile keeps cookies out of Hub and away from your everyday profile. The background button requests launch without a new window. Connect Claude or Codex via its supported browser integration. Hub does not expose a debugging port or attach the agents to a signed-in browser automatically.
 
-Harrie shows Tailscale state and offers a reconnect button. Its optional recovery setting attempts to restore an already-connected tailnet after a network outage. Harrie needs to be running with a configured hotspot. New Tailscale sign-ins use the official app.
+Harrie 0 is the Wi-Fi and hotspot watchdog. Its Network page shows Tailscale state and offers a reconnect button. Its optional recovery setting attempts to restore an already-connected tailnet after a network outage. Harrie needs to be running with a configured hotspot. New Tailscale sign-ins use the official app.
 
 ## Notifications and agents
 

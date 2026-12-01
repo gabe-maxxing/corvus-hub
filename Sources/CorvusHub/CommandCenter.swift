@@ -50,7 +50,8 @@ struct WorkspaceLaunchView: View {
             HStack {
                 Button("Open Battleship") { hub.requestPage(.hud) }
                 Button("Notifications") { hub.requestPage(.notifications) }
-                Button("Harrie") { hub.requestPage(.harrie) }
+                Button("Focus · " + CorvusFocus.current(BarSettings(hub.themeText).mode).rawValue) { hub.requestPage(.focus) }
+                Button("Harrie 0 · Wi-Fi") { hub.requestPage(.harrie) }
             }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
         }

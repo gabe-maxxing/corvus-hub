@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
+    case focus = "Focus"
     case workspace = "Workspace", notifications = "Notifications"
     case studio = "Studio", machines = "Machines", osForge = "OS Forge"
     case folders = "Folders", sprites = "Sprites"
@@ -12,6 +13,7 @@ enum HubPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .focus: return "scope"
         case .workspace: return "rectangle.grid.2x2"
         case .notifications: return "bell.slash"
         case .studio: return "paintpalette"
@@ -112,7 +114,7 @@ struct HubWindow: View {
 
     private var groups: [(title: String, pages: [HubPage])] {
         [
-            ("Command", [.chat, .graph, .accounts, .credits, .experiments, .hud]),
+            ("Command", [.focus, .chat, .graph, .accounts, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
             ("Workspace", [.workspace, .folders, .notes, .reminders]),
             ("System", [.machines, .modules, .keys, .windows, .harrie, .whitney, .presence, .add]),
@@ -130,7 +132,7 @@ struct HubWindow: View {
 
     private func row(_ item: HubPage) -> some View {
         let ref = "page:" + item.rawValue
-        let fallback = CollectionItem(id: ref, name: item.rawValue, icon: item.icon)
+        let fallback = CollectionItem(id: ref, name: item == .harrie ? "Harrie 0 · Wi-Fi" : item.rawValue, icon: item.icon)
         return StyledCollectionLabel(item: hub.shelf.item(ref, catalog: [fallback]), style: hub.shelf.style(ref))
             .tag(item)
             .draggable("corvus-folder:" + Manifest.literal(["member": ref]))
@@ -139,6 +141,7 @@ struct HubWindow: View {
 
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
+        case .focus: FocusView(bar: hub.menuBar, hub: hub)
         case .workspace: WorkspaceLaunchView(hub: hub)
         case .notifications: NotificationManagerView(hub: hub)
         case .studio: StudioView(hub: hub)
