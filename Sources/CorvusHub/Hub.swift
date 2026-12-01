@@ -100,6 +100,8 @@ final class Hub: ObservableObject {
     @Published var notices: [String: String] = [:]
     @Published var theme = Theme(try! Manifest())
     @Published var themeText = ""
+    @Published var moduleDrafts: [String: String] = [:]
+    private var moduleOriginals: [String: String] = [:]
     @Published var agents: [Report] = []
     @Published var samples: [Metric] = []
     @Published var nightfall = "Checking"
@@ -277,6 +279,27 @@ final class Hub: ObservableObject {
         hud.place()
     }
 
+    func prepareDraft(_ module: Module, force: Bool = false) {
+        guard force || moduleDrafts[module.id] == nil else { return }
+        guard let source = try? String(contentsOf: module.file, encoding: .utf8) else { return }
+        moduleOriginals[module.id] = source
+        moduleDrafts[module.id] = source
+    }
+
+    func hasDraft(_ module: Module) -> Bool {
+        moduleDrafts[module.id] != moduleOriginals[module.id]
+    }
+
+    func saveDraft(_ module: Module) throws {
+        guard let draft = moduleDrafts[module.id],
+              let original = moduleOriginals[module.id],
+              try String(contentsOf: module.file, encoding: .utf8) == original else {
+            throw HubError("The manifest changed on disk. Reload its draft before saving.")
+        }
+        try save(module, source: draft)
+        moduleOriginals[module.id] = draft
+    }
+
     func save(_ module: Module, source: String) throws {
         _ = try Manifest(source)
         try HubPaths.write(source, to: module.file)
@@ -439,6 +462,7 @@ final class Hub: ObservableObject {
     }
 
     func fork(_ module: Module) async throws {
+        guard !hasDraft(module) else { throw HubError("Save or reload the module draft before forking.") }
         guard let upstream = Self.githubSlug(module.source) else { throw HubError("Fork requires a GitHub source.") }
         guard !busy.contains(module.id), processes[module.id] == nil else { throw HubError("Stop the module before switching its checkout.") }
         busy.insert(module.id)
@@ -476,6 +500,7 @@ final class Hub: ObservableObject {
                 } else { lines.insert(line, at: 0) }
             }
             try save(module, source: lines.joined(separator: "\n"))
+            prepareDraft(module, force: true)
         } catch {
             if files.fileExists(atPath: module.checkout.path) { try? files.moveItem(at: module.checkout, to: staged) }
             if hadCheckout { try? files.moveItem(at: backup, to: module.checkout) }

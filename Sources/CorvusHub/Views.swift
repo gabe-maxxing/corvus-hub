@@ -21,6 +21,7 @@ enum HubPage: String, CaseIterable, Identifiable {
 struct HubWindow: View {
     @ObservedObject var hub: Hub
     @State private var page: HubPage? = .hud
+    @State private var selectedModule: String?
 
     var body: some View {
         NavigationSplitView {
@@ -55,7 +56,7 @@ struct HubWindow: View {
                 .font(.custom(hub.theme.font, size: 12))
                 .foregroundStyle(Color(hubHex: hub.theme.green, fallback: .green))
                 .background(.black)
-        case .modules: ModuleList(hub: hub)
+        case .modules: ModuleList(hub: hub, selection: $selectedModule)
         case .keys, .windows: Color.clear
         case .whitney: WhitneyView(hub: hub)
         case .presence:
@@ -92,7 +93,7 @@ struct Page<Content: View>: View {
 
 struct ModuleList: View {
     @ObservedObject var hub: Hub
-    @State private var selection: String?
+    @Binding var selection: String?
 
     var body: some View {
         HSplitView {
@@ -123,7 +124,10 @@ struct ModuleList: View {
 struct ModuleDetail: View {
     @ObservedObject var hub: Hub
     let module: Module
-    @State private var source = ""
+    private var draft: Binding<String> {
+        Binding(get: { hub.moduleDrafts[module.id] ?? module.manifest.source },
+                set: { hub.moduleDrafts[module.id] = $0 })
+    }
     @State private var message = ""
     @State private var confirmFork = false
 
@@ -143,11 +147,11 @@ struct ModuleDetail: View {
             }
             if Hub.githubSlug(module.source) != nil {
                 Button("Fork on GitHub…") { confirmFork = true }
-                    .disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running")
+                    .disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running" || hub.hasDraft(module))
                     .confirmationDialog("Fork \(module.name) using your authenticated GitHub account?", isPresented: $confirmFork) {
                         Button("Create fork and switch checkout") {
                             Task {
-                                do { try await hub.fork(module); source = (try? String(contentsOf: module.file, encoding: .utf8)) ?? ""; message = "Now using your fork." }
+                                do { try await hub.fork(module); message = "Now using your fork." }
                                 catch { message = error.localizedDescription }
                             }
                         }
@@ -155,11 +159,17 @@ struct ModuleDetail: View {
             }
             SchemaView(hub: hub, module: module)
             DisclosureGroup("Edit module.toml") {
-                TextEditor(text: $source).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
-                Button("Save manifest") {
-                    do { try hub.save(module, source: source); message = "Manifest saved." }
-                    catch { message = error.localizedDescription }
-                }.disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running")
+                TextEditor(text: draft).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
+                HStack {
+                    Button("Save manifest") {
+                        do { try hub.saveDraft(module); message = "Manifest saved." }
+                        catch { message = error.localizedDescription }
+                    }.disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running" || !hub.hasDraft(module))
+                    Button("Reload manifest draft") {
+                        hub.prepareDraft(module, force: true)
+                        message = "Manifest loaded from disk."
+                    }
+                }
             }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
             GroupBox("Process log") {
@@ -170,7 +180,7 @@ struct ModuleDetail: View {
                 }.frame(minHeight: 95, maxHeight: 210)
             }
         }
-        .onAppear { source = (try? String(contentsOf: module.file, encoding: .utf8)) ?? module.manifest.source }
+        .onAppear { hub.prepareDraft(module) }
     }
 
     private func isDisabled(_ action: String) -> Bool {
