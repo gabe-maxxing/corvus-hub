@@ -20,7 +20,9 @@ struct CreditRow: Identifiable, Equatable {
         let day = calendar.startOfDay(for: now)
         let reset = calendar.date(byAdding: .day, value: 1, to: day)
         var rows: [Self] = []
-        for agent in ["claude","codex","grok","deepseek","free"] {
+        let providers = ["claude","codex","grok","deepseek","free"]
+        let seats = AgentLayer(config).seats.map(\.id).filter { !providers.contains($0) }
+        for agent in providers + seats {
             let agents = agent == "claude" ? ["claude","hub"] : [agent,agent]
             let stats = try store.query("""
             SELECT coalesce(sum(tokens_in+tokens_out),0) AS total,

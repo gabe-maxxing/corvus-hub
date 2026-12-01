@@ -3,6 +3,7 @@ import SwiftUI
 enum HubPage: String, CaseIterable, Identifiable {
     case folders = "Folders", sprites = "Sprites"
     case menuSettings = "Menu Bar", menuSetup = "Setup", notes = "Notes", reminders = "Reminders", forge = "App Forge"
+    case accounts = "Accounts"
     case chat = "Orchestrator", graph = "Graph", credits = "Credits", experiments = "Crow experiments"
     case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
     case whitney = "Whitney", harrie = "Harrie", presence = "Presence", add = "Add module", settings = "Settings"
@@ -18,6 +19,7 @@ enum HubPage: String, CaseIterable, Identifiable {
         case .forge: return "hammer"
         case .chat: return "bubble.left.and.bubble.right"
         case .graph: return "point.3.connected.trianglepath.dotted"
+        case .accounts: return "person.crop.rectangle.stack"
         case .credits: return "gauge.with.dots.needle.67percent"
         case .experiments: return "flask"
         case .hud: return "waveform.path.ecg"
@@ -101,6 +103,7 @@ struct HubWindow: View {
         case .forge: ForgeView(hub:hub)
         case .chat: BrainChatView(brain:hub.brain)
         case .graph: GraphView(brain:hub.brain)
+        case .accounts: AgentAccountsView(brain: hub.brain)
         case .credits: UsageView(brain:hub.brain)
         case .experiments: ExperimentsView(brain:hub.brain)
         case .hud:

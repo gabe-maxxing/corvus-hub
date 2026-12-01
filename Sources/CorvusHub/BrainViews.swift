@@ -9,6 +9,14 @@ struct BrainChatView: View {
     @State private var noise = 0.0
     @State private var auto = false
 
+    private var availableDelegates: [String] {
+        brain.agentLayer.enabled ? brain.agentLayer.seats.map(\.id) : ["codex", "claude", "grok", "deepseek", "free"]
+    }
+
+    private func delegateName(_ id: String) -> String {
+        brain.agentLayer.seats.first(where: { $0.id == id })?.name ?? id.capitalized
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -35,13 +43,13 @@ struct BrainChatView: View {
             }
             HStack {
                 Menu("Delegate") {
-                    ForEach(["codex","claude","grok","deepseek","free"], id: \.self) { agent in
-                        Toggle(agent.capitalized, isOn: Binding(get: { delegates.contains(agent) }, set: {
+                    ForEach(availableDelegates, id: \.self) { agent in
+                        Toggle(delegateName(agent), isOn: Binding(get: { delegates.contains(agent) }, set: {
                             if $0 { delegates.insert(agent) } else { delegates.remove(agent) }
                         }))
                     }
                 }
-                Text(delegates.sorted().joined(separator:", ")).foregroundStyle(.secondary)
+                Text(availableDelegates.filter { delegates.contains($0) }.map(delegateName).joined(separator:", ")).foregroundStyle(.secondary)
                 Toggle("Auto-plan",isOn:$auto).fixedSize()
                 Toggle("Crow A/B", isOn: $experiment).fixedSize()
                 if experiment {
@@ -54,7 +62,7 @@ struct BrainChatView: View {
                 .accessibilityLabel("Message to orchestrator")
             HStack {
                 Button("Send") {
-                    brain.send(brain.draft,agents:delegates.sorted(),noise:Int(noise),experiment:experiment,auto:auto)
+                    brain.send(brain.draft,agents:availableDelegates.filter { delegates.contains($0) },noise:Int(noise),experiment:experiment,auto:auto)
                     brain.draft = ""
                 }.buttonStyle(.borderedProminent).disabled(brain.active || brain.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || brain.draft.utf8.count > 32000)
                 if brain.active { ProgressView().controlSize(.small); Text("Working…") }
@@ -99,6 +107,9 @@ struct GraphView: View {
                             Text("Tokens \(node.tokens_in) in / \(node.tokens_out) out")
                             Text(node.cost.map { $0.formatted(.currency(code:"USD")) } ?? "Cost unavailable")
                             Text(node.raw_text).textSelection(.enabled)
+                            if let url = AgentLayer.threadURL(node: node.id) {
+                                Link("Open thread in T3", destination: url)
+                            }
                             ExpressButtons(brain:brain,node:node)
                             Picker("Reference",selection:$reference) {
                                 Text("Choose a visible node").tag("")
@@ -205,7 +216,7 @@ struct GraphWeb: NSViewRepresentable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         context.coordinator.pending = try? encoder.encode(GraphData(nodes:nodes.map {
-            GraphNode(id:$0.id,agent:$0.agent,type:$0.type,status:$0.status,label:["folder","bundle","module"].contains($0.type) ? String($0.raw_text.split(separator:"\n").first ?? "") : $0.agent)
+            GraphNode(id:$0.id,agent:$0.agent,type:$0.type,status:$0.status,label:(["folder","bundle","module"].contains($0.type) || $0.id.hasPrefix("seat:")) ? String($0.raw_text.split(separator:"\n").first ?? "") : $0.agent)
         },edges:edges))
         context.coordinator.update(view)
     }

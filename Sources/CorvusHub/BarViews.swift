@@ -144,7 +144,7 @@ struct BarPopover: View {
                     VStack(alignment:.leading,spacing:4) {
                         HStack {
                             Circle().fill(stuck ? .red : persona(seat.agent)).frame(width:8,height:8)
-                            Text(seat.agent.capitalized).bold()
+                            Text(hub.brain.agentLayer.seats.first(where: { $0.id == seat.agent })?.name ?? seat.agent.capitalized).bold()
                             Spacer()
                             Text(seat.eta ?? seat.etaSeconds.map { "~\(Int($0/60)) min left" } ?? "ETA unknown")
                             if stuck { Text("Stuck").foregroundStyle(.red) }
@@ -161,18 +161,24 @@ struct BarPopover: View {
                         if let last=seat.bus { Text(last).lineLimit(2).foregroundStyle(.secondary) }
                         HStack {
                             Button("Graph") { hub.brain.graphSelection=seat.node; bar.open(.graph) }.disabled(seat.node==nil)
-                            Button("Replay") { hub.brain.draft=seat.task; bar.open(.chat) }
-                            Button(hub.brain.controls[seat.id]?.paused == true ? "Resume" : "Pause") {
-                                hub.brain.controls[seat.id]?.togglePause()
-                            }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
-                            if killConfirm==seat.id {
-                                Button("Stop this run",role:.destructive) {
-                                    hub.brain.controls[seat.id]?.interrupt()
-                                    killConfirm=nil
-                                }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
-                                Button("Cancel") { killConfirm=nil }
+                            if let remote = seat.t3Thread {
+                                if let url = AgentLayer.threadURL(node: remote) {
+                                    Link("Replay in T3", destination: url)
+                                }
                             } else {
-                                Button("Stop run…") { killConfirm=seat.id }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
+                                Button("Replay") { hub.brain.draft=seat.task; bar.open(.chat) }
+                                Button(hub.brain.controls[seat.id]?.paused == true ? "Resume" : "Pause") {
+                                    hub.brain.controls[seat.id]?.togglePause()
+                                }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
+                                if killConfirm==seat.id {
+                                    Button("Stop this run",role:.destructive) {
+                                        hub.brain.controls[seat.id]?.interrupt()
+                                        killConfirm=nil
+                                    }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
+                                    Button("Cancel") { killConfirm=nil }
+                                } else {
+                                    Button("Stop run…") { killConfirm=seat.id }.disabled(hub.brain.controls[seat.id]?.canSignal != true)
+                                }
                             }
                         }
                     }
