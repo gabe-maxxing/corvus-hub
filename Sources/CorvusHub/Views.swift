@@ -62,14 +62,6 @@ struct HubWindow: View {
                 if !pinned.isEmpty {
                     DisclosureGroup("Pinned", isExpanded: expanded("Pinned")) { ForEach(pinned) { row($0) } }
                 }
-                ForEach(groups, id: \.title) { group in
-                    let pages = ordered(group.pages).filter { !pinned.contains($0) }
-                    if !pages.isEmpty {
-                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
-                            ForEach(pages) { row($0) }
-                        }
-                    }
-                }
                 let watchdogs = availableWatchdogs(excluding: pinned)
                 if !watchdogs.isEmpty {
                     DisclosureGroup("Watch Dogs", isExpanded: expanded("System/Watchdogs")) {
@@ -80,6 +72,15 @@ struct HubWindow: View {
                         }
                     }
                 }
+                ForEach(groups, id: \.title) { group in
+                    let pages = ordered(group.pages).filter { !pinned.contains($0) }
+                    if !pages.isEmpty {
+                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) {
+                            ForEach(pages) { row($0) }
+                        }
+                    }
+                }
+
             }
             .navigationTitle(StudioAppearance(hub.themeText).name)
             .navigationSplitViewColumnWidth(min: 155, ideal: 175)
@@ -158,7 +159,8 @@ struct HubWindow: View {
     private func row(_ item: HubPage) -> some View {
         let ref = "page:" + item.rawValue
         let characterIcons: [HubPage: String] = [.harrie: "court:harrie", .whitney: "court:whitney", .accounts: "court:corvus"]
-        let fallback = CollectionItem(id: ref, name: item == .harrie ? "Harrie 0 · Wi-Fi" : item.rawValue,
+        let labels: [HubPage: String] = [.workspace: "Home", .hud: "Battleship", .harrie: "Harrie 0 · Wi-Fi"]
+        let fallback = CollectionItem(id: ref, name: labels[item] ?? item.rawValue,
                                       icon: characterIcons[item] ?? item.icon)
         return StyledCollectionLabel(item: hub.shelf.item(ref, catalog: [fallback]), style: hub.shelf.style(ref))
             .tag(item)

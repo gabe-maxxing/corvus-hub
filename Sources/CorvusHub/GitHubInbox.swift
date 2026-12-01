@@ -37,6 +37,19 @@ struct GitHubThread: Decodable, Identifiable {
 }
 
 enum GitHubInbox {
+    static let hubRepository = URL(string: "https://github.com/gabe-maxxing/corvus-hub")!
+
+    static func repositoryName(_ input: String) -> String? {
+        var name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URLComponents(string: name), url.scheme != nil {
+            guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "github.com",
+                  url.port == nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
+            name = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        }
+        if name.hasSuffix(".git") { name.removeLast(4) }
+        return repositoryURL(name) == nil ? nil : name
+    }
+
     static func repositoryURL(_ name: String) -> URL? {
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2,
@@ -149,6 +162,7 @@ struct GitHubWorkspace: View {
     var body: some View {
         Page("GitHub") {
             HStack {
+                Link("Corvus Hub on GitHub", destination: GitHubInbox.hubRepository)
                 Link("My pull requests", destination: URL(string: "https://github.com/pulls")!)
                 Link("My issues", destination: URL(string: "https://github.com/issues")!)
                 Link("Review requests", destination: URL(string: "https://github.com/pulls/review-requested")!)
@@ -169,11 +183,10 @@ struct GitHubWorkspace: View {
                         }
                     }
                     HStack {
-                        TextField("owner/repository", text: $repository).textFieldStyle(.roundedBorder)
+                        TextField("GitHub URL or owner/repository", text: $repository).textFieldStyle(.roundedBorder)
                         Button("Pin repository") {
-                            let name = repository.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if save(repositories + [name]) { repository = "" }
-                        }.disabled(GitHubInbox.repositoryURL(repository.trimmingCharacters(in: .whitespacesAndNewlines)) == nil)
+                            if let name = GitHubInbox.repositoryName(repository), save(repositories + [name]) { repository = "" }
+                        }.disabled(GitHubInbox.repositoryName(repository) == nil)
                     }
                     if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity, alignment: .leading)

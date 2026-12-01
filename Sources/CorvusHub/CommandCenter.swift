@@ -18,11 +18,20 @@ struct WorkspaceLaunchView: View {
     @ObservedObject var hub: Hub
     @State private var message = ""
     var body: some View {
-        Page("Workspace") {
+        Page("Home") {
             HStack {
                 ForEach(DesktopTarget.allCases) { target in
                     Button(target.rawValue) { NSWorkspace.shared.open(target.url) }
                 }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 205), spacing: 12)], alignment: .leading, spacing: 12) {
+                shortcut("GitHub", "Repositories, PRs and inbox", "chevron.left.forwardslash.chevron.right", .github)
+                shortcut("Notifications", "GitHub updates and source settings", "bell.slash", .notifications)
+                shortcut("Notes", "Create or choose iCloud notes", "note.text", .notes)
+                shortcut("Reminders", "Create or choose iCloud reminders", "checklist", .reminders)
+                shortcut("Battleship", "Processes and background services", "waveform.path.ecg", .hud)
+                shortcut("Focus · " + CorvusFocus.current(BarSettings(hub.themeText).mode).rawValue,
+                         "Change your Hub mode", "scope", .focus)
             }
             GroupBox("Background services") {
                 VStack(alignment: .leading) {
@@ -47,15 +56,25 @@ struct WorkspaceLaunchView: View {
                         .foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack {
-                Button("Open Battleship") { hub.requestPage(.hud) }
-                Button("Notifications") { hub.requestPage(.notifications) }
-                Button("GitHub") { hub.requestPage(.github) }
-                Button("Focus · " + CorvusFocus.current(BarSettings(hub.themeText).mode).rawValue) { hub.requestPage(.focus) }
-                Button("Harrie 0 · Wi-Fi") { hub.requestPage(.harrie) }
-            }
+            Button("Harrie 0 · Wi-Fi") { hub.requestPage(.harrie) }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
         }
+    }
+
+    private func shortcut(_ title: String, _ detail: String, _ icon: String, _ page: HubPage) -> some View {
+        Button {
+            hub.requestPage(page)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).foregroundStyle(StudioAppearance(hub.themeText).tint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }.frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .padding(9).contentShape(Rectangle())
+        }.buttonStyle(.bordered)
     }
 
     private func launchChrome(background: Bool) async throws {

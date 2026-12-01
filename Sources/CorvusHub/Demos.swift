@@ -16,11 +16,18 @@ enum Demos {
                 let data = Data(#"{"id":"42","reason":"mention","unread":true,"subject":{"title":"Fixture","type":"PullRequest","url":"https://api.github.com/repos/example/project/pulls/42"},"repository":{"full_name":"example/project"}}"#.utf8)
                 let sample = try JSONDecoder().decode(GitHubThread.self, from: data)
                 guard sample.destination.absoluteString == "https://github.com/example/project/pull/42",
-                      GitHubInbox.repositoryURL("example/..") == nil, !GitHubInbox.validNumber("42/") else {
+                      GitHubInbox.repositoryURL("example/..") == nil, !GitHubInbox.validNumber("42/"),
+                      GitHubInbox.repositoryName("https://github.com/gabe-maxxing/corvus-hub.git") == "gabe-maxxing/corvus-hub",
+                      GitHubInbox.repositoryName("https://github.com/gabe-maxxing/corvus-hub/pulls") == nil,
+                      GitHubInbox.repositoryName("https://github.com.evil.example/gabe-maxxing/corvus-hub") == nil else {
                     throw HubError("GitHub notification links did not validate correctly.")
                 }
-                let threads = try await GitHubInbox.read()
-                print("Verified GitHub links and read \(threads.count) unread GitHub notifications. No threads modified.")
+                if args.contains("--fixture") {
+                    print("Verified offline GitHub repository and notification links.")
+                } else {
+                    let threads = try await GitHubInbox.read()
+                    print("Verified GitHub links and read \(threads.count) unread GitHub notifications. No threads modified.")
+                }
             case "--demo-personal-selection":
                 guard ProcessInfo.processInfo.environment["CORVUS_HUB_HOME"] != nil else {
                     throw HubError("Set an isolated CORVUS_HUB_HOME for the personal selection demo.")
