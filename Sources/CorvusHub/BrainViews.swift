@@ -119,6 +119,8 @@ struct GraphView: View {
             }
             Text("\(rows.count) nodes shown").font(.caption).foregroundStyle(.secondary).padding(.leading,12)
         }.padding(.vertical,10)
+            .onAppear { if let id=brain.graphSelection { selected=id } }
+            .onChange(of:brain.graphSelection) { _,id in if let id { selected=id } }
             .task(id:[text, agent, project, status, String(days), String(brain.revision)]) {
                 try? await Task.sleep(for:.milliseconds(180))
                 guard !Task.isCancelled, let db = brain.store else { return }

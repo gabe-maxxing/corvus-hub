@@ -25,8 +25,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Corvus Hub</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.3.0</string>
-  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>0.4.1</string>
+  <key>CFBundleVersion</key><string>41</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>gent.corvus.hub</string>
+    <key>CFBundleURLSchemes</key><array><string>corvus-hub</string></array>
+  </dict></array>
   <key>NSRemindersFullAccessUsageDescription</key><string>Corvus Hub reads and edits the iCloud Reminders lists you select.</string>
   <key>NSAppleEventsUsageDescription</key><string>Corvus Hub reads and edits notes in the iCloud Notes folders you select.</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

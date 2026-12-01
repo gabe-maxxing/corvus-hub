@@ -90,6 +90,13 @@ enum HarrieWatch {
             !ssid.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
 
+    static func reconnect(_ ssid:String) async throws {
+        guard validSSID(ssid) else { throw HubError("Invalid hotspot name.") }
+        let device=try await wifiDevice()
+        let output=try await Commands.run(["/usr/sbin/networksetup","-setairportnetwork",device,ssid],timeout:12)
+        guard output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw HubError("macOS reported a join error.") }
+    }
+
     private static func wifiDevice() async throws -> String {
         let ports = try await Commands.run(["/usr/sbin/networksetup", "-listallhardwareports"], timeout: 5)
         for group in ports.components(separatedBy: "\n\n") {

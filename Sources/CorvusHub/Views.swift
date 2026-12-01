@@ -1,14 +1,15 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
-    case stats = "Stats", notes = "Notes", reminders = "Reminders", forge = "App Forge"
+    case menuSettings = "Menu Bar", menuSetup = "Setup", notes = "Notes", reminders = "Reminders", forge = "App Forge"
     case chat = "Orchestrator", graph = "Graph", credits = "Credits", experiments = "Crow experiments"
     case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
     case whitney = "Whitney", harrie = "Harrie", presence = "Presence", add = "Add module", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .stats: return "chart.bar.xaxis"
+        case .menuSettings: return "menubar.rectangle"
+        case .menuSetup: return "checklist"
         case .notes: return "note.text"
         case .reminders: return "checklist"
         case .forge: return "hammer"
@@ -31,6 +32,7 @@ enum HubPage: String, CaseIterable, Identifiable {
 
 struct HubWindow: View {
     @ObservedObject var hub: Hub
+    @Environment(\.openWindow) private var openWindow
     @State private var page: HubPage? = .chat
     @State private var selectedModule: String?
 
@@ -54,14 +56,20 @@ struct HubWindow: View {
                     .accessibilityHidden(page != .windows)
             }
         }
-        .toolbar {
-            Button { hub.hud.toggle() } label: { Label(hub.hudVisible ? "Hide HUD" : "Show HUD", systemImage: "rectangle.topthird.inset.filled") }
+        .onAppear {
+            let open=openWindow
+            hub.revealWindow={ open(id:"hub") }
+            if let requested=hub.requestedPage { page=requested; hub.requestedPage=nil }
+        }
+        .onChange(of:hub.requestedPage) { _, requested in
+            if let requested { page=requested; hub.requestedPage=nil }
         }
     }
 
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
-        case .stats: StatsView(hub:hub)
+        case .menuSettings: MenuSettingsView(bar:hub.menuBar)
+        case .menuSetup: MenuSetupView()
         case .notes: PersonalView(sync:hub.personal,brain:hub.brain,kind:"note")
         case .reminders: PersonalView(sync:hub.personal,brain:hub.brain,kind:"reminder")
         case .forge: ForgeView(hub:hub)

@@ -8,11 +8,19 @@ struct Report: Decodable, Identifiable {
     let progress: Double?
     let eta: String?
     let creditsLeft: Double?
+    let step: String?
+    let etaSeconds: Double?
+    let startedAt: Double?
+    let tokensPerMinute: Double?
+    let cost: Double?
     var updated = Date()
     var id: String { agent.lowercased() }
 
     enum CodingKeys: String, CodingKey {
-        case agent, task, progress, eta
+        case agent, task, progress, eta, step, cost
+        case etaSeconds = "eta_seconds"
+        case startedAt = "started_at"
+        case tokensPerMinute = "tokens_per_minute"
         case creditsLeft = "credits_left"
     }
 
@@ -288,8 +296,8 @@ final class NetworkMonitor {
 }
 
 struct CPUCounters {
-    var busy: UInt64 = 0
-    var idle: UInt64 = 0
+    var ticks: (UInt32, UInt32, UInt32, UInt32) = (0,0,0,0)
+    var valid = false
 
     static func read() -> Self {
         var info = host_cpu_load_info()
@@ -302,13 +310,18 @@ struct CPUCounters {
             }
         }
         guard result == KERN_SUCCESS else { return Self() }
-        let (user, system, idle, nice) = info.cpu_ticks
-        return Self(busy: UInt64(user) + UInt64(system) + UInt64(nice), idle: UInt64(idle))
+        return Self(ticks:info.cpu_ticks,valid:true)
     }
 
+    // Adapted from exelban/Stats' CPU LoadReader. See NOTICE and Stats-LICENSE.txt.
     func usage(since old: Self) -> Double {
-        guard busy >= old.busy, idle >= old.idle, busy + idle > old.busy + old.idle else { return 0 }
-        return Double(busy - old.busy) / Double(busy + idle - old.busy - old.idle)
+        guard valid,old.valid else { return 0 }
+        let user = Double(ticks.0 &- old.ticks.0)
+        let system = Double(ticks.1 &- old.ticks.1)
+        let idle = Double(ticks.2 &- old.ticks.2)
+        let nice = Double(ticks.3 &- old.ticks.3)
+        let total = user + system + idle + nice
+        return total > 0 ? (user + system + nice) / total : 0
     }
 }
 

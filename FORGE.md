@@ -27,6 +27,6 @@ Build detection checks SwiftPM, Xcode, Cargo, Node and Brewfile indicators. It d
 
 Forge seeded the [Corvus Stats fork](https://github.com/gabe-maxxing/corvus-stats). The orchestrator drafted [issue #1](https://github.com/gabe-maxxing/corvus-stats/issues/1), Codex built the exporter, and Claude Code reviewed the staged patch. Forge opened [PR #2](https://github.com/gabe-maxxing/corvus-stats/pull/2). The follow-up restricted exported fields and hid Stats UI in exporter mode. The PR remains open for review.
 
-## Stats bridge
+## Stats demo history
 
-The Stats fork publishes opt-in snapshots through `CORVUS_STATS_DIRECTORY`. Hub starts configured Stats module commands with that variable pointed at `~/.corvus/stats`. Set the module's `start` command to the path of a built exporter-enabled Stats executable. The HUD uses fresh Stats CPU, GPU, RAM, disk and network fields when available. It keeps its built-in collectors for CPU, RAM and disk when Stats is absent. An Xcode build of the fork requires full Xcode, which is separate from the Command Line Tools used to build Hub.
+The separate Stats exporter was part of the v0.3 Forge demo. As of Hub v0.4.1, the native menu items collect metrics in-process. The Stats fork and its PR remain available as demo history.

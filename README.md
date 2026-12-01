@@ -2,6 +2,8 @@
 
 Corvus Hub is a native macOS 14+ app for Apple Silicon. It manages local tools through declarative modules and shows agent progress and system health in a menu bar app and the Battleship HUD.
 
+Corvus Hub v0.4.1 adds seven native menu-bar items. The full Battleship panel opens on demand. See the menu-bar cleanup and configuration guide. [SETUP.md](SETUP.md)
+
 ## Build and open
 
 Install Apple's Xcode Command Line Tools, then run:
@@ -15,7 +17,7 @@ The build produces a locally ad-hoc-signed app. Use `debug` as the build script 
 
 ## Use
 
-- **HUD** shows the CPU, RAM and home-volume disk history, free disk space, network interface, Nightfall SSH reachability, agent status and module health. **Control–Option–Command–H** expands or collapses the overlay. Use the menu bar icon to show or hide it.
+- **HUD** shows the CPU, RAM and home-volume disk history, Nightfall SSH reachability, and module health. Open Battleship with **Control–Option–Command–H** or `corvus-hub://battleship`.
 - **Modules** discovers manifests, generates settings controls and runs install, foreground start, stop, restart and status commands. The log shows stdout/stderr and the health dot shows a crash.
 - **Add module** installs a Homebrew formula/cask or clones a GitHub repository. Edit the resulting manifest before starting a new module. Fork uses the current authenticated GitHub CLI account and keeps a copy of the previous checkout.
 - **Keys** edits Karabiner profiles, simple key remaps and complex rules as JSON. Apply saves a backup and selects the active profile through [karabiner_cli](https://karabiner-elements.pqrs.org/docs/manual/misc/command-line-interface/).
@@ -23,7 +25,7 @@ The build produces a locally ad-hoc-signed app. Use `debug` as the build script 
 - **Whitney** runs an existing `stayawake` from PATH, including user-local installs. The opt-in daily schedule uses local whole hours, supports overnight windows and runs while Hub is open. Manual control lasts until the next schedule transition.
 - **Harrie** is an opt-in hotspot watchdog. Join and save the iPhone hotspot once in macOS, enter its exact name in Harrie, save it, and select **Start watching**. While Hub is open, Harrie attempts to rejoin the saved hotspot once macOS has reported no network route for 20 seconds. Retries are spaced at least 30 seconds apart. A working connection is left in place. The HUD shows the watchdog state and tracks Nightfall SSH separately. Harrie does not store a password, change VPN settings, or send notifications.
 - **Presence** saves the desired enabled state. macOS Now Playing integration and Discord IPC are placeholders.
-- **Settings** edits `~/.corvus/hub.toml`. Set `[theme]` keys `font`, `green` and `amber`, and `[hud]` keys `position` (`top`, `bottom`, `side`), `hotkey`, `click_through` and `nightfall_host`. The expanded overlay accepts clicks.
+- **Settings** edits `~/.corvus/hub.toml`. Set `[theme]` keys `font`, `green` and `amber`, and `[hud]` keys `hotkey` and `nightfall_host`. Configure menu items in `[menu_bar]`.
 
 Notifications stay off. Managed commands receive `NOTIFY=off` and third-party modules must honor the existing `~/.corvus/notify.off` contract. Hub uses AppleScript only for the selected Notes integration.
 

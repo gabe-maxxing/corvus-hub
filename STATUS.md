@@ -19,3 +19,7 @@ curl -fsS http://127.0.0.1:7777/status \
 Alternatively, write the same object to a `.json` file under `~/.corvus/status/`. Write a temporary file in the same directory and rename it into place for an atomic update. Hub checks files every two seconds and uses the newest HTTP receipt or file modification time per agent. Reports older than three minutes are marked stale. HTTP reports last for the current Hub session. Omit unknown metrics instead of estimating them.
 
 The server binds to IPv4 loopback, rejects browser-origin requests and accepts reports from local processes without authentication. Report task summaries suitable for displaying on screen.
+
+## Agents menu optional fields
+
+Report `step` as text, `eta_seconds` as remaining seconds, `started_at` as Unix seconds, `tokens_per_minute` as a rate, and `cost` as USD. Keep using `progress` from 0 to 100. A report with a task and progress below 100 can appear in the Agents menu. The menu uses the last matching bus envelope for freshness when one exists.

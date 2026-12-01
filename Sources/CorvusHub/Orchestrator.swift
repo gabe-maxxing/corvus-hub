@@ -16,12 +16,12 @@ struct AgentResult {
 }
 
 enum AgentRunner {
-    static func run(_ agent: String, prompt: String) async throws -> AgentResult {
+    static func run(_ agent: String, prompt: String, control: AgentControl? = nil) async throws -> AgentResult {
         switch agent {
         case "codex":
             let output = try await Commands.run(["codex", "-a", "never", "exec", "--ephemeral", "--skip-git-repo-check",
                                                    "--sandbox", "read-only", "--json", "-"], in: HubPaths.root, timeout: 240,
-                                                input: prompt, byteLimit: 2_000_000)
+                                                input: prompt, byteLimit: 2_000_000, control:control)
             var reply = ""
             var usage: [String: Any] = [:]
             for line in output.split(separator: "\n") {
@@ -35,7 +35,7 @@ enum AgentRunner {
         case "claude", "hub":
             do {
                 let output = try await Commands.run(["claude","-p","--tools","","--no-session-persistence","--output-format","json","--max-turns","1"],
-                                                    in: HubPaths.root, timeout: 240, input: prompt, byteLimit: 2_000_000)
+                                                    in: HubPaths.root, timeout: 240, input: prompt, byteLimit: 2_000_000, control:control)
                 guard let row = try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any],
                       row["is_error"] as? Bool != true, let text = row["result"] as? String, !text.isEmpty else {
                     throw HubError("Claude CLI did not return a result.")
@@ -45,6 +45,7 @@ enum AgentRunner {
                 return AgentResult(text: text, input: usage.isEmpty ? nil : input,
                                    output: usage["output_tokens"])
             } catch {
+                if control?.stopped == true { throw error }
                 guard let key = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !key.isEmpty else { throw error }
                 let model = ProcessInfo.processInfo.environment["CORVUS_ANTHROPIC_MODEL"] ?? "claude-sonnet-4-6"
                 let response = try await request("https://api.anthropic.com/v1/messages",
@@ -94,6 +95,8 @@ enum AgentRunner {
 final class BrainModel: ObservableObject {
     static let root = "hub:root"
     @Published var draft = ""
+    @Published var graphSelection:String?
+    @Published var controls:[String:AgentControl] = [:]
     @Published var entries: [BrainNode] = []
     @Published var active = false
     @Published var error = ""
@@ -111,6 +114,7 @@ final class BrainModel: ObservableObject {
             let db = try BrainStore()
             try db.run("INSERT OR IGNORE INTO nodes(id,type,agent,created_at,status,raw_text) VALUES(?,?,?,?,?,?)",
                        [Self.root,"chat","hub",Date().timeIntervalSince1970,"ready","Orchestrator"])
+            try db.run("UPDATE nodes SET status='failed' WHERE type='chat' AND status='running'")
             store = db
             tick(force: true)
         } catch { self.error = error.localizedDescription }
@@ -146,13 +150,42 @@ final class BrainModel: ObservableObject {
             """,[node]).first?["raw_text"]
     }
 
+    func interruptRunning() {
+        for (id,control) in controls {
+            control.interrupt()
+            try? store?.run("UPDATE nodes SET status='failed' WHERE id=? AND status='running'",[id])
+        }
+    }
+
+    private func orchestrator(_ prompt:String,description:String,root:String) async throws -> AgentResult {
+        guard let db=store else { throw HubError("Brain is unavailable.") }
+        var run=BrainNode(type:"chat",agent:"hub",status:"running",raw_text:description)
+        let control=AgentControl()
+        try db.transaction { try db.put(run); try db.link(root,run.id,"parent_of") }
+        controls[run.id]=control
+        defer {
+            controls.removeValue(forKey:run.id)
+            tick(force:true)
+        }
+        do {
+            let result=try await AgentRunner.run("hub",prompt:prompt,control:control)
+            run.status="DONE"
+            try db.put(run)
+            return result
+        } catch {
+            run.status="failed"
+            try? db.put(run)
+            throw error
+        }
+    }
+
     private struct Assignment: Decodable {
         let agent: String
         let task: String
     }
 
-    private func plan(_ prompt:String, allowed:[String]) async throws -> [Assignment] {
-        let response=try await AgentRunner.run("hub",prompt:"Decide whether to delegate this request. Return only a JSON array with 0–2 objects, with keys agent and task. Allowed agents: "+allowed.joined(separator:", ")+". Assign narrowly scoped text tasks. Then another orchestrator call will synthesize the responses.\n\nUser request:\n"+prompt)
+    private func plan(_ prompt:String, allowed:[String],root:String) async throws -> [Assignment] {
+        let response=try await orchestrator("Decide whether to delegate this request. Return only a JSON array with 0–2 objects, with keys agent and task. Allowed agents: "+allowed.joined(separator:", ")+". Assign narrowly scoped text tasks. Then another orchestrator call will synthesize the responses.\n\nUser request:\n"+prompt,description:"Planning delegation",root:root)
         let text=response.text.trimmingCharacters(in:.whitespacesAndNewlines)
         let stripped=text.hasPrefix("```") ? text.components(separatedBy:.newlines).dropFirst().dropLast().joined(separator:"\n") : text
         let rows=try JSONDecoder().decode([Assignment].self,from:Data(stripped.utf8))
@@ -179,7 +212,7 @@ final class BrainModel: ObservableObject {
                 tick(force: true)
                 var results: [String] = []
                 let firstCrow = demo ? false : Bool.random()
-                let assignments = auto ? try await plan(prompt,allowed:agents.isEmpty ? ["codex","claude"] : agents) :
+                let assignments = auto ? try await plan(prompt,allowed:agents.isEmpty ? ["codex","claude"] : agents,root:root) :
                     agents.map { Assignment(agent:$0,task:prompt) }
                 for (index, assignment) in assignments.enumerated() {
                     let codec = experiment && (index % 2 == 0 ? firstCrow : !firstCrow) ? "crow-v0" : "raw"
@@ -200,7 +233,7 @@ final class BrainModel: ObservableObject {
                 \(results.joined(separator: "\n\n"))
                 """
                 let reply = demo ? AgentResult(text: "Demo summary\n" + results.joined(separator: "\n")) :
-                    try await AgentRunner.run("hub", prompt: instruction)
+                    try await orchestrator(instruction,description:"Writing the final answer",root:root)
                 let response = BrainNode(type: "message", agent: "hub", tokens_in: reply.input ?? Crow.tokens(instruction),
                                          tokens_out: reply.output ?? Crow.tokens(reply.text), cost: reply.cost, raw_text: reply.text)
                 try db.transaction { try db.put(response); try db.link(root,response.id,"parent_of"); try db.link(user.id,response.id,"replied_to") }
@@ -211,6 +244,9 @@ final class BrainModel: ObservableObject {
     private func delegate(_ agent: String, task: BrainNode, delegatedPrompt: String, root: String, codec: String, noise: Int,
                           db: BrainStore, demo: Bool, experiment: Bool) async throws -> String {
         var child = BrainNode(type: "chat", agent: agent, status: "running", raw_text: delegatedPrompt)
+        let control=AgentControl()
+        controls[child.id]=control
+        defer { controls.removeValue(forKey:child.id) }
         let clean = codec == "crow-v0" ? Crow.encode(delegatedPrompt, agent: agent) : delegatedPrompt
         let sent = Crow.withNoise(clean, rate: noise)
         let request = Envelope(parent_id: child.id, from: "hub", to: agent, ctrl: "REQ", topic: "orchestration",
@@ -243,13 +279,13 @@ final class BrainModel: ObservableObject {
                 output = AgentResult(text:"CHECK OK — \(agent) decoded and received the task.")
             } else {
                 let prompt = delivered + (experiment ? "\nIf the request is intact, end with CHECK OK." : "")
-                do { output = try await AgentRunner.run(agent,prompt:prompt) }
+                do { output = try await AgentRunner.run(agent,prompt:prompt,control:control) }
                 catch {
                     let timedOut = (error as? URLError)?.code == .timedOut || error.localizedDescription.lowercased().contains("timed out")
                     guard timedOut else { throw error }
                     try db.ingest(Envelope(parent_id:request.id,from:agent,to:"hub",ctrl:"BUSY",topic:request.topic,
                                            payload:"First runner attempt timed out. Retrying once."),internalSender:true)
-                    output = try await AgentRunner.run(agent,prompt:prompt)
+                    output = try await AgentRunner.run(agent,prompt:prompt,control:control)
                 }
             }
             guard !output.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw HubError("Agent returned an empty reply.") }

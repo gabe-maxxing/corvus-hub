@@ -30,6 +30,10 @@ enum Commands {
         return process
     }
 
+    private static let registry = CommandRegistry()
+
+    static func interruptAll() { registry.stop() }
+
     private static let commandQueue = DispatchQueue(label: "gent.corvus.hub.commands", attributes: .concurrent)
 
     // Darwin Foundation's Process launches the child as its own process-group leader.
@@ -44,13 +48,17 @@ enum Commands {
         return getpgid(pid) == pid ? pid : nil
     }
 
-    static func run(_ args: [String], in folder: URL = HubPaths.home, timeout: Double = 60, input: String? = nil, byteLimit: Int = 65536) async throws -> String {
+    static func run(_ args: [String], in folder: URL = HubPaths.home, timeout: Double = 60, input: String? = nil, byteLimit: Int = 65536, control: AgentControl? = nil) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
-            commandQueue.async { continuation.resume(with: Result { try runSync(args, in: folder, timeout: timeout, input: input, byteLimit: byteLimit) }) }
+            commandQueue.async { continuation.resume(with: Result { try runSync(args, in: folder, timeout: timeout, input: input, byteLimit: byteLimit, control:control) }) }
         }
     }
 
-    private static func runSync(_ args: [String], in folder: URL, timeout: Double, input: String?, byteLimit: Int) throws -> String {
+    private static func runSync(_ args: [String], in folder: URL, timeout: Double, input: String?, byteLimit: Int, control: AgentControl?) throws -> String {
+        let control=control ?? AgentControl()
+        let job=UUID()
+        guard registry.add(job,control) else { throw HubError("Hub is quitting.") }
+        defer { registry.remove(job) }
         let process = try process(args, in: folder)
         let output = Pipe()
         process.standardOutput = output
@@ -67,16 +75,20 @@ enum Commands {
             inputFile = file
             process.standardInput = file
         }
+        if control.stopped { throw HubError("Interrupted in Hub.") }
         try process.run()
         try? inputFile?.close()
         let group = group(for: process)
+        control.attach(process,group:group)
+        defer { control.detach() }
         let descriptor = output.fileHandleForReading.fileDescriptor
         let flags = fcntl(descriptor, F_GETFL)
         guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
             signal(SIGKILL, process: process, group: group)
             throw HubError("Could not read command output.")
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var lastTick = ProcessInfo.processInfo.systemUptime
         var buffer = [UInt8](repeating: 0, count: 8192)
         var tail = Data()
 
@@ -90,7 +102,10 @@ enum Commands {
         }
 
         while process.isRunning {
-            if ProcessInfo.processInfo.systemUptime >= deadline {
+            let now=ProcessInfo.processInfo.systemUptime
+            if control.paused { deadline += now-lastTick }
+            lastTick=now
+            if now >= deadline {
                 signal(SIGKILL, process: process, group: group)
                 process.waitUntilExit()
                 throw HubError("Command timed out after \(Int(timeout)) seconds.")
@@ -98,6 +113,7 @@ enum Commands {
             if drain() <= 0 { Thread.sleep(forTimeInterval: 0.02) }
         }
         process.waitUntilExit()
+        if control.stopped { throw HubError("Interrupted in Hub.") }
         // Drain output already in the pipe without waiting for any background descendants.
         for _ in 0..<32 { if drain() <= 0 { break } }
         let message = String(decoding: tail, as: UTF8.self)
@@ -112,6 +128,10 @@ enum Commands {
 @MainActor
 final class Hub: ObservableObject {
     let brain = BrainModel()
+    lazy var menuBar = MenuBarController(hub:self)
+    @Published var agentSeats:[AgentSeat] = []
+    @Published var requestedPage:HubPage?
+    var revealWindow: (() -> Void)?
     let personal = PersonalSync()
     @Published var modules: [Module] = []
     @Published var states: [String: String] = [:]
@@ -125,11 +145,9 @@ final class Hub: ObservableObject {
     private var moduleOriginals: [String: String] = [:]
     @Published var agents: [Report] = []
     @Published var samples: [Metric] = []
-    @Published var stats = StatsSnapshot()
     @Published var nightfall = "Checking"
     @Published var harrieStatus = "Stopped"
     @Published var network = "Checking"
-    @Published var hudExpanded = false
     @Published var hudVisible = false
     @Published var endpoint = "Starting"
     var configURL: URL { HubPaths.root.appendingPathComponent("hub.toml") }
@@ -187,17 +205,12 @@ final class Hub: ObservableObject {
                 var ticks = 0
                 while !Task.isCancelled, let self {
                     let current = CPUCounters.read()
-                    let measured = StatsSnapshot.read()
-                    if stats != measured { stats = measured }
-                    var metric = Metric.read(cpu: current.usage(since: previous))
-                    if let cpu = measured.cpu { metric.cpu = cpu }
-                    if let ram = measured.ram { metric.ram = ram }
-                    if let disk = measured.disk { metric.disk = disk }
-                    samples.append(metric)
+                    samples.append(Metric.read(cpu:current.usage(since:previous)))
                     if samples.count > 60 { samples.removeFirst() }
                     previous = current
                     refreshReports()
                     brain.tick()
+                    agentSeats=AgentSeat.read(brain:brain,reports:agents)
                     refreshHarrie()
                     if ticks % 10 == 0 { probeNightfall(); scheduleWhitney() }
                     ticks += 1
@@ -299,7 +312,7 @@ final class Hub: ObservableObject {
         var problems: [String] = []
         for folder in folders.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let id = folder.lastPathComponent
-            guard Module.validID(id) else { continue }
+            guard Module.validID(id),id != "stats" else { continue }
             let file = folder.appendingPathComponent("module.toml")
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
             do { loaded.append(Module(id: id, folder: folder, manifest: try Manifest(String(contentsOf: file, encoding: .utf8)))) }
@@ -323,6 +336,34 @@ final class Hub: ObservableObject {
         brain.configure(themeText)
         hud.configureHotKey(enabled: theme.hotkey)
         hud.place()
+        menuBar.configure()
+    }
+
+    func requestPage(_ page:HubPage) {
+        requestedPage=page
+        if let revealWindow { revealWindow() }
+        else { NSApp.windows.first { $0.identifier?.rawValue == "hub" }?.makeKeyAndOrderFront(nil) }
+        NSApp.activate(ignoringOtherApps:true)
+    }
+
+    func updateBarSetting<T:Encodable>(_ key:String,value:T) throws {
+        let disk=try String(contentsOf:configURL,encoding:.utf8)
+        guard disk==themeText else { throw HubError("Reload or save the Settings draft first.") }
+        var lines=disk.components(separatedBy:"\n")
+        let replacement=key+" = "+Manifest.literal(value)
+        if let start=lines.firstIndex(where:{ $0.trimmingCharacters(in:.whitespaces)=="[menu_bar]" }) {
+            let end=lines[(start+1)...].firstIndex { $0.trimmingCharacters(in:.whitespaces).hasPrefix("[") } ?? lines.count
+            if let line=lines[(start+1)..<end].firstIndex(where:{
+                $0.split(separator:"=",maxSplits:1).first?.trimmingCharacters(in:.whitespaces)==key
+            }) { lines[line]=replacement } else { lines.insert(replacement,at:end) }
+        } else {
+            lines += ["","[menu_bar]",replacement,""]
+        }
+        let next=lines.joined(separator:"\n")
+        _=try Manifest(next)
+        try HubPaths.write(next,to:configURL)
+        themeText=next
+        menuBar.configure()
     }
 
     func prepareDraft(_ module: Module, force: Bool = false) {
@@ -416,13 +457,6 @@ final class Hub: ObservableObject {
             command = [executable.path, "--harrie-watch", config.path, state.path, String(getpid())]
         }
         let process = try Commands.process(command, in: workingDirectory(module))
-        if id == "stats" {
-            try FileManager.default.createDirectory(at: StatsSnapshot.folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            var environment = process.environment ?? [:]
-            environment["CORVUS_STATS_DIRECTORY"] = StatsSnapshot.folder.path
-            process.environment = environment
-        }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -473,6 +507,8 @@ final class Hub: ObservableObject {
     }
 
     func shutdown() async {
+        Commands.interruptAll()
+        brain.interruptRunning()
         metricsTask?.cancel()
         server?.stop()
         let jobs = processes
@@ -626,15 +662,6 @@ final class Hub: ObservableObject {
         [settings.stop_hour]
         type = "integer"
         default = 18
-        """,
-        "stats": """
-        name = "Corvus Stats"
-        version = "0.3.0"
-        source = "https://github.com/gabe-maxxing/corvus-stats"
-        install = ["git", "clone", "--", "https://github.com/gabe-maxxing/corvus-stats", "checkout"]
-        start = []
-        status = ["git", "status", "--short"]
-        config = "settings.toml"
         """,
         "harrie": """
         name = "Harrie"

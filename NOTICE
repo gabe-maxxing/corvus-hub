@@ -1,0 +1,8 @@
+Corvus Hub incorporates an adaptation of the CPU tick sampling calculation
+from Stats, Modules/CPU/readers.swift, by Serhiy Mytrovtsiy.
+
+Upstream: https://github.com/exelban/stats
+License: MIT. The complete upstream license is included in
+Sources/CorvusHub/Resources/Stats-LICENSE.txt and bundled with the app.
+
+Corvus Hub also bundles D3, with its notice alongside the graph resource.
