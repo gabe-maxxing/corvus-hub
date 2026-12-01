@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
+    case workspace = "Workspace", notifications = "Notifications"
     case studio = "Studio", machines = "Machines", osForge = "OS Forge"
     case folders = "Folders", sprites = "Sprites"
     case menuSettings = "Menu Bar", menuSetup = "Setup", notes = "Notes", reminders = "Reminders", forge = "App Forge"
@@ -11,6 +12,8 @@ enum HubPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .workspace: return "rectangle.grid.2x2"
+        case .notifications: return "bell.slash"
         case .studio: return "paintpalette"
         case .machines: return "desktopcomputer"
         case .osForge: return "shippingbox.and.arrow.backward"
@@ -42,22 +45,23 @@ enum HubPage: String, CaseIterable, Identifiable {
 struct HubWindow: View {
     @ObservedObject var hub: Hub
     @Environment(\.openWindow) private var openWindow
-    @State private var page: HubPage? = .chat
+    @State private var page: HubPage? = .workspace
     @State private var selectedModule: String?
     @State private var customizePage: String?
+    @AppStorage("sidebar.collapsed") private var collapsedGroups = ""
 
     var body: some View {
         NavigationSplitView {
             List(selection:$page) {
-                FolderSidebar(shelf:hub.shelf)
+                FolderSidebar(shelf: hub.shelf, expanded: expanded("Collections"))
                 let pinned = ordered(HubPage.allCases).filter { hub.shelf.style("page:" + $0.rawValue).pinned }
                 if !pinned.isEmpty {
-                    Section("Pinned") { ForEach(pinned) { row($0) } }
+                    DisclosureGroup("Pinned", isExpanded: expanded("Pinned")) { ForEach(pinned) { row($0) } }
                 }
                 ForEach(groups, id: \.title) { group in
                     let pages = ordered(group.pages).filter { !pinned.contains($0) }
                     if !pages.isEmpty {
-                        Section(group.title) { ForEach(pages) { row($0) } }
+                        DisclosureGroup(group.title, isExpanded: expanded(group.title)) { ForEach(pages) { row($0) } }
                     }
                 }
             }
@@ -96,13 +100,23 @@ struct HubWindow: View {
         }
     }
 
+    private func expanded(_ name: String) -> Binding<Bool> {
+        Binding {
+            !collapsedGroups.split(separator: "|").contains(Substring(name))
+        } set: { isExpanded in
+            var closed = Set(collapsedGroups.split(separator: "|").map(String.init))
+            if isExpanded { closed.remove(name) } else { closed.insert(name) }
+            collapsedGroups = closed.sorted().joined(separator: "|")
+        }
+    }
+
     private var groups: [(title: String, pages: [HubPage])] {
         [
             ("Command", [.chat, .graph, .accounts, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
-            ("Workspace", [.folders, .notes, .reminders]),
+            ("Workspace", [.workspace, .folders, .notes, .reminders]),
             ("System", [.machines, .modules, .keys, .windows, .harrie, .whitney, .presence, .add]),
-            ("Preferences", [.menuSettings, .menuSetup, .settings])
+            ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
         ]
     }
 
@@ -125,6 +139,8 @@ struct HubWindow: View {
 
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
+        case .workspace: WorkspaceLaunchView(hub: hub)
+        case .notifications: NotificationManagerView(hub: hub)
         case .studio: StudioView(hub: hub)
         case .machines: MachinesView(hub: hub)
         case .osForge: OSForgeView(hub: hub)
@@ -137,7 +153,7 @@ struct HubWindow: View {
         case .forge: ForgeView(hub:hub)
         case .chat: BrainChatView(brain:hub.brain)
         case .graph: GraphView(brain:hub.brain)
-        case .accounts: AgentAccountsView(brain: hub.brain)
+        case .accounts: AgentAccountsView(hub: hub, brain: hub.brain)
         case .credits: UsageView(brain:hub.brain)
         case .experiments: ExperimentsView(brain:hub.brain)
         case .hud:

@@ -14,11 +14,12 @@ private struct FolderDrag: Codable {
 
 struct FolderSidebar: View {
     @ObservedObject var shelf:CollectionShelf
+    @Binding var expanded: Bool
     var body: some View {
         let nested=Set(shelf.folders.flatMap(\.members).filter {$0.hasPrefix("folder:")})
         let roots=shelf.folders.filter { !nested.contains($0.reference) && !shelf.style($0.reference).hidden }
             .sorted { ordering($0,$1) }
-        Section("Collections") {
+        DisclosureGroup("Collections", isExpanded: $expanded) {
             ForEach(roots) { folder in FolderBranch(shelf:shelf,folder:folder) }
             Button("Remove from folder") {}.buttonStyle(.plain).foregroundStyle(.secondary)
                 .dropDestination(for:String.self) { sources,_ in

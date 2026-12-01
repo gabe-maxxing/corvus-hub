@@ -92,7 +92,7 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
-        if !flag { hub.requestPage(.chat) }
+        if !flag { hub.requestPage(.workspace) }
         return true
     }
 
@@ -206,6 +206,9 @@ struct HUDDetails: View {
                     Text(ByteCountFormatter.string(fromByteCount: latest.free, countStyle: .file) + " free on the home volume")
                         .foregroundStyle(latest.disk >= 0.9 ? amber : green)
                 }
+                Divider()
+                BackgroundServices()
+                ProcessPanel()
                 Divider()
                 ForEach(agentNames, id: \.self) { name in
                     let report = hub.agents.first { $0.id == name.lowercased() }

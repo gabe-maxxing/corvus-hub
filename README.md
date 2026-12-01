@@ -59,6 +59,10 @@ Agent task and ETA reports come from reporters. Metered network status comes fro
 
 Read [STATUS.md](STATUS.md) to report agent status and [MODULES.md](MODULES.md) to write a module. The Hub source is [MIT licensed](LICENSE). Third-party tools remain separately distributed under their own licenses.
 
+## Command center
+
+Open your daily apps, inspect background services and processes, manage notification sources, or set up an agent. [Command center guide](COMMAND_CENTER.md).
+
 ## Corvus Studio
 
 Customize the Hub, make sprites and terminal art, open VMware guests, or draft an OS branding variant. [Studio guide](STUDIO.md).

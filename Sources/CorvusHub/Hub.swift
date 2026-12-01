@@ -372,13 +372,19 @@ final class Hub: ObservableObject {
     }
 
     func updateStudio(_ values: [String: String]) throws {
+        try updateConfigSection("studio", values: values)
+        applyStudioAppearance()
+    }
+
+    func updateConfigSection(_ section: String, values: [String: String]) throws {
+        let heading = "[" + section + "]"
         let disk = try String(contentsOf: configURL, encoding: .utf8)
         guard disk == themeText else { throw HubError("Reload or save the Settings draft first.") }
         var lines = disk.components(separatedBy: "\n")
-        if !lines.contains(where: { $0.trimmingCharacters(in: .whitespaces) == "[studio]" }) {
-            lines += ["", "[studio]", ""]
+        if !lines.contains(where: { $0.trimmingCharacters(in: .whitespaces) == heading }) {
+            lines += ["", heading, ""]
         }
-        let start = lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == "[studio]" }! + 1
+        let start = lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == heading }! + 1
         for key in values.keys.sorted() {
             let end = lines[start...].firstIndex { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") } ?? lines.count
             let replacement = key + " = " + values[key]!
@@ -393,7 +399,6 @@ final class Hub: ObservableObject {
         themeText = lines.joined(separator: "\n")
         do { try saveTheme() }
         catch { themeText = disk; throw error }
-        applyStudioAppearance()
     }
 
     func applyStudioAppearance() {
