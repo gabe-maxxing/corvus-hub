@@ -7,6 +7,9 @@ import SwiftUI
 enum CorvusEntry {
     @MainActor static func main() async {
         let arguments = CommandLine.arguments
+        if arguments.dropFirst().first?.hasPrefix("--demo-") == true {
+            exit(await Demos.run(Array(arguments.dropFirst())))
+        }
         if arguments.dropFirst().first == "--harrie-watch" {
             guard arguments.count == 5, let parent = pid_t(arguments[4]) else { return }
             await HarrieWatch.run(config: URL(fileURLWithPath: arguments[2]),
@@ -124,7 +127,7 @@ final class HUDController {
         let frame = screen.visibleFrame
         let side = hub.theme.position == "side"
         let width = min(hub.hudExpanded ? 700 : (side ? 180 : 780), frame.width)
-        let height = min(hub.hudExpanded ? 455 : (side ? 86 : 32), frame.height)
+        let height = min(hub.hudExpanded ? 455 : (side ? 125 : 36), frame.height)
         let x = side ? frame.maxX - width - 8 : frame.midX - width / 2
         let y = hub.theme.position == "bottom" ? frame.minY + 6 : frame.maxY - height - 4
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -157,6 +160,7 @@ struct HUDPanel: View {
                         Text("CORVUS").bold()
                         Text(headline).lineLimit(2)
                         Text("Nightfall · " + hub.nightfall).lineLimit(1)
+                        CreditStrip(brain:hub.brain, side:true)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -164,6 +168,7 @@ struct HUDPanel: View {
                     HStack(spacing: 16) {
                         Text("CORVUS").bold()
                         Text(headline)
+                        CreditStrip(brain:hub.brain)
                         Text(hub.network)
                         Text("Nightfall · " + hub.nightfall).foregroundStyle(hub.nightfall == "Online" ? green : amber)
                         Spacer(minLength: 0)
@@ -198,7 +203,10 @@ struct HUDDetails: View {
                     Text(hub.network)
                     Text("Nightfall · \(hub.nightfall)").foregroundStyle(hub.nightfall == "Online" ? green : amber)
                 }
+                CreditStrip(brain:hub.brain)
                 Text("Harrie · " + hub.harrieStatus).foregroundStyle(amber)
+                if let gpu = hub.stats.gpu { Text("GPU " + gpu.formatted(.percent.precision(.fractionLength(0)))) }
+                if let down = hub.stats.down { Text("Stats network · ↓ \(down.formatted()) B  ↑ \((hub.stats.up ?? 0).formatted()) B") }
                 HStack(spacing: 12) {
                     metric("CPU", \.cpu)
                     metric("RAM", \.ram)

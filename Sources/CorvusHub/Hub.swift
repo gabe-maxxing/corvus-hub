@@ -17,6 +17,12 @@ enum Commands {
             "/opt/homebrew/bin", "/usr/local/bin", environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
         ].joined(separator: ":")
         environment["NOTIFY"] = "off"
+        environment.removeValue(forKey:"CORVUS_BUS_TOKEN")
+        if executable == "codex" || executable == "claude" {
+            for key in ["ANTHROPIC_ADMIN_KEY","OPENAI_ADMIN_KEY","GH_TOKEN","GITHUB_TOKEN","XAI_API_KEY","DEEPSEEK_API_KEY","OPENROUTER_API_KEY"] {
+                environment.removeValue(forKey:key)
+            }
+        }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GH_PROMPT_DISABLED"] = "1"
         process.environment = environment
@@ -38,18 +44,31 @@ enum Commands {
         return getpgid(pid) == pid ? pid : nil
     }
 
-    static func run(_ args: [String], in folder: URL = HubPaths.home, timeout: Double = 60) async throws -> String {
+    static func run(_ args: [String], in folder: URL = HubPaths.home, timeout: Double = 60, input: String? = nil, byteLimit: Int = 65536) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
-            commandQueue.async { continuation.resume(with: Result { try runSync(args, in: folder, timeout: timeout) }) }
+            commandQueue.async { continuation.resume(with: Result { try runSync(args, in: folder, timeout: timeout, input: input, byteLimit: byteLimit) }) }
         }
     }
 
-    private static func runSync(_ args: [String], in folder: URL, timeout: Double) throws -> String {
+    private static func runSync(_ args: [String], in folder: URL, timeout: Double, input: String?, byteLimit: Int) throws -> String {
         let process = try process(args, in: folder)
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output
+        var inputFile: FileHandle?
+        if let input {
+            var template = Array((NSTemporaryDirectory() + "corvus-input.XXXXXX").utf8CString)
+            let fd = mkstemp(&template)
+            guard fd >= 0 else { throw HubError("Could not stage command input.") }
+            unlink(template)
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try file.write(contentsOf: Data(input.utf8))
+            try file.seek(toOffset: 0)
+            inputFile = file
+            process.standardInput = file
+        }
         try process.run()
+        try? inputFile?.close()
         let group = group(for: process)
         let descriptor = output.fileHandleForReading.fileDescriptor
         let flags = fcntl(descriptor, F_GETFL)
@@ -65,7 +84,7 @@ enum Commands {
             let count = Darwin.read(descriptor, &buffer, buffer.count)
             if count > 0 {
                 tail.append(contentsOf: buffer.prefix(count))
-                if tail.count > 65536 { tail.removeFirst(tail.count - 65536) }
+                if tail.count > byteLimit { tail.removeFirst(tail.count - byteLimit) }
             }
             return count
         }
@@ -92,6 +111,8 @@ enum Commands {
 
 @MainActor
 final class Hub: ObservableObject {
+    let brain = BrainModel()
+    let personal = PersonalSync()
     @Published var modules: [Module] = []
     @Published var states: [String: String] = [:]
     @Published var logs: [String: String] = [:]
@@ -104,6 +125,7 @@ final class Hub: ObservableObject {
     private var moduleOriginals: [String: String] = [:]
     @Published var agents: [Report] = []
     @Published var samples: [Metric] = []
+    @Published var stats = StatsSnapshot()
     @Published var nightfall = "Checking"
     @Published var harrieStatus = "Stopped"
     @Published var network = "Checking"
@@ -141,13 +163,17 @@ final class Hub: ObservableObject {
             }
         } catch { notices["Settings"] = error.localizedDescription }
         reload()
+        brain.open()
+        personal.bind(brain)
+        brain.configure(themeText)
         hud.configureHotKey(enabled: theme.hotkey)
         if server == nil {
             server = StatusServer(onReport: { [weak self] report in
                 Task { @MainActor in self?.receive(report) }
             }, onState: { [weak self] state in
                 Task { @MainActor in self?.endpoint = state }
-            })
+            }, brain: brain.store, tailnet: (try? Manifest(themeText))?.read(String.self,"tailscale_ip",section:"bus"),
+               tailnetAgents: (try? Manifest(themeText))?.read([String].self,"tailscale_agents",section:"bus") ?? [])
             server?.start()
         }
         if pathMonitor == nil {
@@ -161,10 +187,17 @@ final class Hub: ObservableObject {
                 var ticks = 0
                 while !Task.isCancelled, let self {
                     let current = CPUCounters.read()
-                    samples.append(Metric.read(cpu: current.usage(since: previous)))
+                    let measured = StatsSnapshot.read()
+                    if stats != measured { stats = measured }
+                    var metric = Metric.read(cpu: current.usage(since: previous))
+                    if let cpu = measured.cpu { metric.cpu = cpu }
+                    if let ram = measured.ram { metric.ram = ram }
+                    if let disk = measured.disk { metric.disk = disk }
+                    samples.append(metric)
                     if samples.count > 60 { samples.removeFirst() }
                     previous = current
                     refreshReports()
+                    brain.tick()
                     refreshHarrie()
                     if ticks % 10 == 0 { probeNightfall(); scheduleWhitney() }
                     ticks += 1
@@ -287,6 +320,7 @@ final class Hub: ObservableObject {
         let parsed = try Manifest(themeText)
         try HubPaths.write(themeText, to: configURL)
         theme = Theme(parsed)
+        brain.configure(themeText)
         hud.configureHotKey(enabled: theme.hotkey)
         hud.place()
     }
@@ -382,6 +416,13 @@ final class Hub: ObservableObject {
             command = [executable.path, "--harrie-watch", config.path, state.path, String(getpid())]
         }
         let process = try Commands.process(command, in: workingDirectory(module))
+        if id == "stats" {
+            try FileManager.default.createDirectory(at: StatsSnapshot.folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            var environment = process.environment ?? [:]
+            environment["CORVUS_STATS_DIRECTORY"] = StatsSnapshot.folder.path
+            process.environment = environment
+        }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -445,7 +486,7 @@ final class Hub: ObservableObject {
         logs[id] = String(((logs[id] ?? "") + value).suffix(24000))
     }
 
-    static func githubSlug(_ input: String) -> String? {
+    nonisolated static func githubSlug(_ input: String) -> String? {
         guard let url = URLComponents(string: input), url.scheme == "https", url.host?.lowercased() == "github.com",
               url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil else { return nil }
         var slug = String(url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
@@ -585,6 +626,15 @@ final class Hub: ObservableObject {
         [settings.stop_hour]
         type = "integer"
         default = 18
+        """,
+        "stats": """
+        name = "Corvus Stats"
+        version = "0.3.0"
+        source = "https://github.com/gabe-maxxing/corvus-stats"
+        install = ["git", "clone", "--", "https://github.com/gabe-maxxing/corvus-stats", "checkout"]
+        start = []
+        status = ["git", "status", "--short"]
+        config = "settings.toml"
         """,
         "harrie": """
         name = "Harrie"

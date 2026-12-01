@@ -25,12 +25,28 @@ The build produces a locally ad-hoc-signed app. Use `debug` as the build script 
 - **Presence** saves the desired enabled state. macOS Now Playing integration and Discord IPC are placeholders.
 - **Settings** edits `~/.corvus/hub.toml`. Set `[theme]` keys `font`, `green` and `amber`, and `[hud]` keys `position` (`top`, `bottom`, `side`), `hotkey`, `click_through` and `nightfall_host`. The expanded overlay accepts clicks.
 
-Notifications are disabled throughout v0.1, including when `~/.corvus/notify.off` exists. Commands receive `NOTIFY=off`. Hub does not call ntfy or AppleScript. Third-party commands are trusted local code and must honor the notification contract themselves.
+Notifications stay off. Managed commands receive `NOTIFY=off` and third-party modules must honor the existing `~/.corvus/notify.off` contract. Hub uses AppleScript only for the selected Notes integration.
 
 Set `CORVUS_HUB_HOME` to an absolute directory to isolate Hub manifests, theme and agent reports for development. Keys and Windows still refer to the current user's tool configs, so use their read-only views when testing with this override.
 
 ## Scope
 
-Agent credits, tasks and ETAs come from reporters. Hub does not fetch quotas from agent providers. Metered network status is an OS hint, not a confirmed hotspot. Nightfall uses SSH with host-key verification. GitHub forks, installs, and Karabiner/AeroSpace writes require explicit button actions and the corresponding local permissions. AeroSpace has no dedicated animation switch in Hub. Start processes are supervised only while Hub runs. Logs are bounded and session-local.
+Agent task and ETA reports come from reporters. Metered network status comes from macOS. Nightfall uses SSH with host-key verification. GitHub forks, installs, and Karabiner/AeroSpace writes require explicit button actions and the corresponding local permissions. AeroSpace has no dedicated animation switch in Hub. Start processes are supervised only while Hub runs. Logs are bounded and session-local.
 
 Read [STATUS.md](STATUS.md) to report agent status and [MODULES.md](MODULES.md) to write a module. The Hub source is [MIT licensed](LICENSE). Third-party tools remain separately distributed under their own licenses.
+
+## Brain, orchestrator and integrations
+
+The main window opens on **Orchestrator**. Use **Delegate** to select Codex or Claude Code, enable **Auto-plan** to let the orchestrator choose up to two subtasks, or configure an API agent with the provider's environment variables. Hub keeps its history, graph, bus and experiment rows in `~/.corvus/brain.db`. See [BUS.md](BUS.md), [CROW.md](CROW.md) and [FORGE.md](FORGE.md).
+
+CLI orchestration uses the signed-in Claude Code CLI, with `ANTHROPIC_API_KEY` as fallback. Optional API agents use `XAI_API_KEY` + `CORVUS_GROK_MODEL`, `DEEPSEEK_API_KEY` + `CORVUS_DEEPSEEK_MODEL`, and `OPENROUTER_API_KEY` + `CORVUS_FREE_MODEL`. Provide values in the launching environment, never in the manifests. For organization API usage, configure `ANTHROPIC_ADMIN_KEY` and/or `OPENAI_ADMIN_KEY`, then use **Credits → Refresh provider usage**. Local credits are estimates against your configured budgets and reset at local midnight.
+
+```toml
+[credits]
+claude_daily_tokens = 200000
+codex_daily_tokens = 200000
+# anthropic_api_daily_tokens = 2000000
+# openai_api_daily_tokens = 2000000
+```
+
+Use **Reminders** and **Notes** to request macOS permission and select the iCloud lists or folders to sync. No item bodies are fetched before selection. Deselecting stops further sync and removes items from the integration screen. Corresponding cached item nodes are removed from the graph. Explicit Express chats remain part of the chat history. The Notes bridge supports text and basic Markdown headings. Notes with rich embedded content are read-only. Express sends the chosen item's text to the orchestrator after you click its action.

@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline';">
+<style>
+html,body,svg{margin:0;width:100%;height:100%;background:#101618;color:#c5dcd3;font:11px ui-monospace,monospace}
+circle{cursor:pointer;stroke:#0b0e10;stroke-width:1.5}circle:focus,circle:hover{stroke:#fff;stroke-width:2}
+text{fill:#c5dcd3;pointer-events:none}line{stroke:#435b55;stroke-opacity:.55}
+</style><script src="d3.min.js"></script></head><body>
+<svg aria-label="Conversation graph" role="group"></svg><script>
+const svg=d3.select('svg'), layer=svg.append('g');
+svg.call(d3.zoom().scaleExtent([.25,4]).on('zoom',e=>layer.attr('transform',e.transform)));
+let previous=new Map(), simulation;
+window.updateGraph=function(data){
+ if(simulation) simulation.stop();
+ layer.selectAll('*').remove();
+ const nodes=data.nodes.map(x=>Object.assign({},previous.get(x.id)||{},x));
+ previous=new Map(nodes.map(n=>[n.id,n]));
+ const links=data.edges.map(e=>({source:e.source,target:e.target}));
+ const width=innerWidth,height=innerHeight;
+ const agents=[...new Set(nodes.map(n=>n.agent))].sort();
+ const color=d3.scaleOrdinal(agents,d3.schemeTableau10);
+ const line=layer.append('g').selectAll('line').data(links).join('line');
+ const dots=layer.append('g').selectAll('circle').data(nodes).join('circle')
+   .attr('r',n=>n.id==='hub:root'?12:n.type==='chat'?8:5)
+   .attr('fill',n=>['failed','timeout','NACK'].includes(n.status)?'#ec6565':color(n.agent))
+   .attr('tabindex',0).attr('aria-label',n=>n.agent+' '+n.type)
+   .on('click',(_,n)=>window.webkit.messageHandlers.selectNode.postMessage(n.id))
+   .on('keydown',(e,n)=>{if(e.key==='Enter'||e.key===' ')window.webkit.messageHandlers.selectNode.postMessage(n.id);});
+ dots.append('title').text(n=>n.agent+' · '+n.type+' · '+n.status);
+ const labels=layer.append('g').selectAll('text').data(nodes.filter(n=>n.type==='chat'||n.type==='agent')).join('text').text(n=>n.id==='hub:root'?'Orchestrator':n.agent);
+ simulation=d3.forceSimulation(nodes)
+   .force('links',d3.forceLink(links).id(n=>n.id).distance(44).strength(.55))
+   .force('charge',d3.forceManyBody().strength(-38))
+   .force('collide',d3.forceCollide(10))
+   .force('x',d3.forceX(n=>width*(.15+.7*(agents.indexOf(n.agent)+.5)/Math.max(1,agents.length))).strength(.08))
+   .force('y',d3.forceY(height/2).strength(.07))
+   .on('tick',()=>{
+     line.attr('x1',e=>e.source.x).attr('y1',e=>e.source.y).attr('x2',e=>e.target.x).attr('y2',e=>e.target.y);
+     dots.attr('cx',n=>n.x).attr('cy',n=>n.y);
+     labels.attr('x',n=>n.x+9).attr('y',n=>n.y+3);
+   });
+};
+</script></body></html>

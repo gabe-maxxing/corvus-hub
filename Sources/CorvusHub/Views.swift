@@ -1,11 +1,21 @@
 import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
+    case stats = "Stats", notes = "Notes", reminders = "Reminders", forge = "App Forge"
+    case chat = "Orchestrator", graph = "Graph", credits = "Credits", experiments = "Crow experiments"
     case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
     case whitney = "Whitney", harrie = "Harrie", presence = "Presence", add = "Add module", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .stats: return "chart.bar.xaxis"
+        case .notes: return "note.text"
+        case .reminders: return "checklist"
+        case .forge: return "hammer"
+        case .chat: return "bubble.left.and.bubble.right"
+        case .graph: return "point.3.connected.trianglepath.dotted"
+        case .credits: return "gauge.with.dots.needle.67percent"
+        case .experiments: return "flask"
         case .hud: return "waveform.path.ecg"
         case .modules: return "shippingbox"
         case .keys: return "keyboard"
@@ -21,7 +31,7 @@ enum HubPage: String, CaseIterable, Identifiable {
 
 struct HubWindow: View {
     @ObservedObject var hub: Hub
-    @State private var page: HubPage? = .hud
+    @State private var page: HubPage? = .chat
     @State private var selectedModule: String?
 
     var body: some View {
@@ -50,7 +60,15 @@ struct HubWindow: View {
     }
 
     @ViewBuilder private var detail: some View {
-        switch page ?? .hud {
+        switch page ?? .chat {
+        case .stats: StatsView(hub:hub)
+        case .notes: PersonalView(sync:hub.personal,brain:hub.brain,kind:"note")
+        case .reminders: PersonalView(sync:hub.personal,brain:hub.brain,kind:"reminder")
+        case .forge: ForgeView(hub:hub)
+        case .chat: BrainChatView(brain:hub.brain)
+        case .graph: GraphView(brain:hub.brain)
+        case .credits: UsageView(brain:hub.brain)
+        case .experiments: ExperimentsView(brain:hub.brain)
         case .hud:
             HUDDetails(hub: hub)
                 .padding(22)

@@ -31,6 +31,16 @@ struct Report: Decodable, Identifiable {
 
 final class StatusServer {
     static let maxBody = 16_384
+    static var socket: URL { HubPaths.root.appendingPathComponent("bus", isDirectory: true).appendingPathComponent("hub.sock") }
+    private let brain: BrainStore?
+    private var unix: NWListener?
+    private var remote: NWListener?
+    private var access: BusAccess?
+    private let tailnet: String?
+    private let tailnetAgents: [String]
+    private var tailnetTokens: [String:String] = [:]
+    private var transports: [ObjectIdentifier:String] = [:]
+    private var ownsSocket = false
     private let queue = DispatchQueue(label: "gent.corvus.hub.status")
     private let onReport: (Report) -> Void
     private let onState: (String) -> Void
@@ -38,15 +48,19 @@ final class StatusServer {
     private var enabled = false
     private var clients: [ObjectIdentifier: NWConnection] = [:]
 
-    init(onReport: @escaping (Report) -> Void, onState: @escaping (String) -> Void) {
+    init(onReport: @escaping (Report) -> Void, onState: @escaping (String) -> Void, brain: BrainStore? = nil, tailnet: String? = nil, tailnetAgents: [String] = []) {
         self.onReport = onReport
         self.onState = onState
+        self.brain = brain
+        self.tailnet = BusAccess.tailscaleAddress(tailnet)
+        self.tailnetAgents = tailnetAgents
     }
 
     func start() {
         queue.async { [self] in
             enabled = true
             openListener()
+            openBus()
         }
     }
 
@@ -57,7 +71,6 @@ final class StatusServer {
     private func openListener() {
         guard enabled, listener == nil else { return }
         let parameters = NWParameters.tcp
-        parameters.allowLocalEndpointReuse = true
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: 7777)
         do {
             let listener = try NWListener(using: parameters)
@@ -84,23 +97,66 @@ final class StatusServer {
         }
     }
 
+    private func openBus() {
+        guard brain != nil else { return }
+        let socket = Self.socket
+        do {
+            let access = try BusAccess(folder:socket.deletingLastPathComponent())
+            self.access = access
+            try access.removeStaleSocket(socket)
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .unix(path:socket.path)
+            let listener = try NWListener(using:parameters)
+            listener.newConnectionHandler = { [weak self] connection in self?.accept(connection, transport:"unix") ?? connection.cancel() }
+            listener.stateUpdateHandler = { [weak self] state in
+                if case .ready = state { self?.ownsSocket = true }
+                if case .failed(let error) = state { self?.onState("Unix bus unavailable — "+error.localizedDescription) }
+            }
+            unix = listener
+            listener.start(queue:queue)
+            if let tailnet,let address=IPv4Address(tailnet),!tailnetAgents.isEmpty {
+                tailnetTokens=try access.scopedTokens(tailnetAgents,in:socket.deletingLastPathComponent())
+                let scoped=NWParameters.tcp
+                scoped.requiredLocalEndpoint = .hostPort(host:.ipv4(address),port:7777)
+                let listener=try NWListener(using:scoped)
+                listener.newConnectionHandler={ [weak self] connection in self?.accept(connection,transport:"tailnet") ?? connection.cancel() }
+                listener.stateUpdateHandler={ [weak self] state in
+                    if case .failed(let error)=state { self?.onState("Tailnet bus unavailable — "+error.localizedDescription) }
+                }
+                remote=listener
+                listener.start(queue:queue)
+            }
+        } catch { onState("Bus unavailable — "+error.localizedDescription) }
+    }
+
     func stop() {
         queue.async { [self] in
             enabled = false
             listener?.cancel()
             listener = nil
+            remote?.cancel()
+            remote=nil
+            unix?.cancel()
+            unix = nil
+            if ownsSocket { try? FileManager.default.removeItem(at: Self.socket); ownsSocket = false }
             for connection in clients.values { connection.cancel() }
             clients.removeAll()
+            transports.removeAll()
+            access=nil
+            tailnetTokens.removeAll()
         }
     }
 
-    private func accept(_ connection: NWConnection) {
+    private func accept(_ connection: NWConnection, transport: String = "loopback") {
         guard clients.count < 32 else { connection.cancel(); return }
         let id = ObjectIdentifier(connection)
         clients[id] = connection
+        transports[id] = transport
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .failed, .cancelled: self?.clients.removeValue(forKey: id)
+            case .failed, .cancelled:
+                self?.clients.removeValue(forKey:id)
+                self?.transports.removeValue(forKey:id)
             default: break
             }
         }
@@ -114,7 +170,7 @@ final class StatusServer {
             guard let self, error == nil else { connection.cancel(); return }
             var input = buffer
             if let data { input.append(data) }
-            if input.count > Self.maxBody + 4096 { self.respond(connection, "413 Payload Too Large"); return }
+            if input.count > 330_000 { self.respond(connection, "413 Payload Too Large"); return }
             if self.handle(connection, input: input) { return }
             if done { self.respond(connection, "400 Bad Request"); return }
             self.read(connection, buffer: input)
@@ -135,7 +191,9 @@ final class StatusServer {
         guard request.count == 3, ["HTTP/1.0", "HTTP/1.1"].contains(request[2]) else {
             respond(connection, "400 Bad Request"); return true
         }
-        guard request[1] == "/status" else { respond(connection, "404 Not Found"); return true }
+        let address = URLComponents(string: String(request[1]))
+        let route = address?.path
+        guard let route, ["/status", "/bus"].contains(route) else { respond(connection, "404 Not Found"); return true }
         var fields: [String: String] = [:]
         for line in lines.dropFirst() {
             let pair = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -144,11 +202,44 @@ final class StatusServer {
             }
             fields[pair[0].lowercased()] = pair[1].trimmingCharacters(in: .whitespaces)
         }
-        if let host = fields["host"], !["127.0.0.1:7777", "127.0.0.1", "localhost:7777", "localhost"].contains(host.lowercased()) {
-            respond(connection, "403 Forbidden"); return true
+        let transport = transports[ObjectIdentifier(connection)] ?? "loopback"
+        let allowed = transport == "tailnet" ? [tailnet ?? "",(tailnet ?? "")+":7777"] :
+            ["127.0.0.1:7777","127.0.0.1","localhost:7777","localhost"]
+        if let host=fields["host"],!allowed.contains(host.lowercased()) {
+            respond(connection,"403 Forbidden");return true
         }
-        guard fields["origin"] == nil else { respond(connection, "403 Forbidden"); return true }
-        if request[0] == "GET" { respond(connection, "200 OK", body: #"{"ready":true}"#); return true }
+        guard fields["origin"] == nil else { respond(connection,"403 Forbidden");return true }
+        let remoteAgent: String?
+        if transport == "tailnet" {
+            remoteAgent = tailnetTokens.first { BusAccess.authorize(fields["authorization"],token:$0.value) }?.key
+            guard remoteAgent != nil else { respond(connection,"401 Unauthorized");return true }
+        } else {
+            remoteAgent=nil
+            if route == "/bus" && transport != "unix" {
+                guard let token=access?.token,BusAccess.authorize(fields["authorization"],token:token) else {
+                    respond(connection,"401 Unauthorized");return true
+                }
+            }
+        }
+        if request[0] == "GET" {
+            if route == "/status" {
+                respond(connection, "200 OK", body: #"{"ready":true}"#)
+            } else if let brain, let agent = address?.queryItems?.first(where: { $0.name == "agent" })?.value,
+                      agent.range(of: #"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"#, options: .regularExpression) != nil,
+                      let after = Int(address?.queryItems?.first(where: { $0.name == "after" })?.value ?? "0"), after >= 0 {
+                guard remoteAgent == nil || remoteAgent == agent else { respond(connection,"403 Forbidden");return true }
+                do {
+                    let rows = try brain.inbox(agent, after: after)
+                    let output: [[String:Any]] = rows.compactMap { row in
+                        guard let seq = Int(row["sequence"] ?? ""), let body = row["body"],
+                              let envelope = try? JSONSerialization.jsonObject(with: Data(body.utf8)) else { return nil }
+                        return ["sequence":seq,"attempt":Int(row["attempt"] ?? "") ?? 1,"envelope":envelope]
+                    }
+                    respond(connection, "200 OK", body: String(decoding: try JSONSerialization.data(withJSONObject: output), as: UTF8.self))
+                } catch { respond(connection, "503 Service Unavailable") }
+            } else { respond(connection, "400 Bad Request") }
+            return true
+        }
         guard request[0] == "POST" else { respond(connection, "405 Method Not Allowed"); return true }
         guard fields["content-type"]?.split(separator: ";").first?.lowercased() == "application/json" else {
             respond(connection, "415 Unsupported Media Type"); return true
@@ -156,11 +247,20 @@ final class StatusServer {
         guard fields["transfer-encoding"] == nil, let length = fields["content-length"].flatMap(Int.init), length > 0 else {
             respond(connection, "400 Bad Request"); return true
         }
-        guard length <= Self.maxBody else { respond(connection, "413 Payload Too Large"); return true }
+        guard length <= (route == "/bus" ? 320_000 : Self.maxBody) else { respond(connection, "413 Payload Too Large"); return true }
         guard input.count - divider.upperBound >= length else { return false }
         do {
             let body = input[divider.upperBound..<(divider.upperBound + length)]
-            onReport(try Report.parse(Data(body)))
+            if route == "/bus" {
+                guard let brain else { respond(connection, "503 Service Unavailable"); return true }
+                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(body))
+                guard remoteAgent == nil || remoteAgent == envelope.from else { respond(connection,"403 Forbidden");return true }
+                try brain.receive(envelope)
+            } else {
+                let report=try Report.parse(Data(body))
+                guard remoteAgent == nil || remoteAgent == report.agent else { respond(connection,"403 Forbidden");return true }
+                onReport(report)
+            }
             respond(connection, "204 No Content")
         } catch { respond(connection, "400 Bad Request") }
         return true
@@ -214,9 +314,9 @@ struct CPUCounters {
 
 struct Metric: Identifiable {
     var id = Date()
-    let cpu: Double
-    let ram: Double
-    let disk: Double
+    var cpu: Double
+    var ram: Double
+    var disk: Double
     let free: Int64
 
     static func read(cpu: Double) -> Self {
