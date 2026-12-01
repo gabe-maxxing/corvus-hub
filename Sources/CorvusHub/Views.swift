@@ -2,6 +2,7 @@ import SwiftUI
 
 enum HubPage: String, CaseIterable, Identifiable {
     case focus = "Focus"
+    case github = "GitHub"
     case workspace = "Workspace", notifications = "Notifications"
     case studio = "Studio", machines = "Machines", osForge = "OS Forge"
     case folders = "Folders", sprites = "Sprites"
@@ -14,6 +15,7 @@ enum HubPage: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .focus: return "scope"
+        case .github: return "chevron.left.forwardslash.chevron.right"
         case .workspace: return "rectangle.grid.2x2"
         case .notifications: return "bell.slash"
         case .studio: return "paintpalette"
@@ -130,7 +132,7 @@ struct HubWindow: View {
         [
             ("Command", [.focus, .chat, .graph, .credits, .experiments, .hud]),
             ("Create", [.studio, .sprites, .forge, .osForge]),
-            ("Workspace", [.workspace, .folders, .notes, .reminders]),
+            ("Workspace", [.workspace, .github, .folders, .notes, .reminders]),
             ("System", [.machines, .modules, .keys, .windows, .whitney, .presence, .add]),
             ("Preferences", [.notifications, .menuSettings, .menuSetup, .settings])
         ]
@@ -169,6 +171,7 @@ struct HubWindow: View {
     @ViewBuilder private var detail: some View {
         switch page ?? .chat {
         case .focus: FocusView(bar: hub.menuBar, hub: hub)
+        case .github: GitHubWorkspace(hub: hub)
         case .workspace: WorkspaceLaunchView(hub: hub)
         case .notifications: NotificationManagerView(hub: hub)
         case .studio: StudioView(hub: hub)

@@ -50,6 +50,7 @@ struct WorkspaceLaunchView: View {
             HStack {
                 Button("Open Battleship") { hub.requestPage(.hud) }
                 Button("Notifications") { hub.requestPage(.notifications) }
+                Button("GitHub") { hub.requestPage(.github) }
                 Button("Focus · " + CorvusFocus.current(BarSettings(hub.themeText).mode).rawValue) { hub.requestPage(.focus) }
                 Button("Harrie 0 · Wi-Fi") { hub.requestPage(.harrie) }
             }
@@ -246,6 +247,8 @@ struct ProcessPanel: View {
 struct NotificationManagerView: View {
     @ObservedObject var hub: Hub
     @State private var message = ""
+    @State private var ntfyStatus = ""
+    @State private var checkingNtfy = false
     private let sources = ["Mail clients", "WhatsApp", "iMessage", "Instagram", "LinkedIn", "WeChat"]
 
     var body: some View {
@@ -253,12 +256,34 @@ struct NotificationManagerView: View {
             GroupBox("Hub alerts") {
                 VStack(alignment: .leading) {
                     LabeledContent("Outbound alerts", value: "Off")
+                    LabeledContent("ntfy publishing", value: "Disabled")
+                    LabeledContent("Kill switch file", value: FileManager.default.fileExists(atPath: HubPaths.root.appendingPathComponent("notify.off").path) ? "On" : "Off by default")
+                    Button("Check this Mac for ntfy processes") {
+                        checkingNtfy = true
+                        Task {
+                            defer { checkingNtfy = false }
+                            do {
+                                let processes = try await Commands.run(["/bin/ps", "-axww", "-o", "command="], timeout: 4, byteLimit: 2_000_000)
+                                let matches = processes.split(separator: "\n").filter {
+                                    $0.range(of: #"(?i)ntfy\.sh|(?:^|[/ ])ntfy\s+(?:publish|pub|serve)\b"#, options: .regularExpression) != nil
+                                }.count
+                                ntfyStatus = matches == 0 ? "No matching ntfy processes in this snapshot." : "\(matches) matching processes. Check their owner before stopping them."
+                            } catch { ntfyStatus = "Could not check the local process list." }
+                        }
+                    }.disabled(checkingNtfy)
+                    if !ntfyStatus.isEmpty { Text(ntfyStatus).foregroundStyle(.secondary) }
                     Button("Keep kill switch on") {
                         do {
                             try HubPaths.write("off\n", to: HubPaths.root.appendingPathComponent("notify.off"))
                             message = "Hub notification kill switch is on."
                         } catch { message = error.localizedDescription }
                     }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GroupBox("GitHub") {
+                VStack(alignment: .leading, spacing: 10) {
+                    GitHubNotifications(compact: true)
+                    Button("Open GitHub in Hub") { hub.requestPage(.github) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             GroupBox("Sources") {

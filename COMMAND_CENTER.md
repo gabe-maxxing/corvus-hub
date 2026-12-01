@@ -23,3 +23,9 @@ The Notifications page tracks six source categories and opens the relevant clien
 Accounts has a setup form for existing T3 provider instances. Store a persona, one historical inspiration and a list of existing plugins with each seat. Persona fields guide tone on T3 prompts. Manage plugin installation and permissions in the provider.
 
 Battleship refreshes process name, PID, CPU and resident memory. Filter by name and sort by CPU or memory. Show all expands the table beyond the most active 24 rows.
+
+## GitHub and ntfy
+
+Open **Workspace → GitHub** for pinned repository links, your PRs, review requests and GitHub's unread inbox. Pin or unpin repositories in Hub, or mark an individual thread read. The Notifications page shows the top five. Hub uses the current GitHub CLI account and refreshes the inbox while it is open.
+
+GitHub inbox updates are visible inside Hub. They do not publish to ntfy or produce desktop banners. Notifications shows the local kill-switch file and can scan the Mac's current processes for common ntfy publisher and server commands. The scan is a snapshot of this Mac.
