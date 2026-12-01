@@ -1,0 +1,14 @@
+name = "btop"
+version = "0.1.0"
+source = "brew:btop"
+install = ["brew", "install", "btop"]
+start = []
+stop = []
+status = ["btop", "--version"]
+config = "settings.toml"
+
+# btop needs a terminal. This example installs it and verifies its version.
+[settings.notes]
+label = "Local notes"
+type = "string"
+default = ""

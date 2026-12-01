@@ -1,0 +1,315 @@
+import SwiftUI
+
+enum HubPage: String, CaseIterable, Identifiable {
+    case hud = "HUD", modules = "Modules", keys = "Keys", windows = "Windows"
+    case whitney = "Whitney", presence = "Presence", add = "Add module", settings = "Settings"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .hud: return "waveform.path.ecg"
+        case .modules: return "shippingbox"
+        case .keys: return "keyboard"
+        case .windows: return "macwindow.on.rectangle"
+        case .whitney: return "cup.and.saucer"
+        case .presence: return "music.note"
+        case .add: return "plus.app"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+struct HubWindow: View {
+    @ObservedObject var hub: Hub
+    @State private var page: HubPage? = .hud
+
+    var body: some View {
+        NavigationSplitView {
+            List(HubPage.allCases, selection: $page) { item in
+                Label(item.rawValue, systemImage: item.icon).tag(item)
+            }
+            .navigationTitle("Corvus Hub")
+            .navigationSplitViewColumnWidth(min: 155, ideal: 175)
+        } detail: {
+            ZStack {
+                detail
+                KeysView()
+                    .opacity(page == .keys ? 1 : 0)
+                    .allowsHitTesting(page == .keys)
+                    .accessibilityHidden(page != .keys)
+                WindowsView(visible: page == .windows)
+                    .opacity(page == .windows ? 1 : 0)
+                    .allowsHitTesting(page == .windows)
+                    .accessibilityHidden(page != .windows)
+            }
+        }
+        .toolbar {
+            Button { hub.hud.toggle() } label: { Label(hub.hudVisible ? "Hide HUD" : "Show HUD", systemImage: "rectangle.topthird.inset.filled") }
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch page ?? .hud {
+        case .hud:
+            HUDDetails(hub: hub)
+                .padding(22)
+                .font(.custom(hub.theme.font, size: 12))
+                .foregroundStyle(Color(hubHex: hub.theme.green, fallback: .green))
+                .background(.black)
+        case .modules: ModuleList(hub: hub)
+        case .keys, .windows: Color.clear
+        case .whitney: WhitneyView(hub: hub)
+        case .presence:
+            Page("Presence") {
+                Text("Discord publishing and macOS Now Playing are unavailable in v0.1.").foregroundStyle(.secondary)
+                if let module = hub.modules.first(where: { $0.id == "presence" }) {
+                    SchemaView(hub: hub, module: module)
+                }
+            }
+        case .add: AddModuleView(hub: hub)
+        case .settings: SettingsView(hub: hub)
+        }
+    }
+}
+
+struct Page<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(title).font(.largeTitle.bold())
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(26)
+        }
+    }
+}
+
+struct ModuleList: View {
+    @ObservedObject var hub: Hub
+    @State private var selection: String?
+
+    var body: some View {
+        HSplitView {
+            List(hub.modules, selection: $selection) { module in
+                HStack {
+                    Health(state: hub.states[module.id])
+                    Text(module.name)
+                    Spacer()
+                    Text(module.version).foregroundStyle(.secondary).font(.caption.monospaced())
+                }.tag(module.id)
+            }
+            .frame(minWidth: 155, idealWidth: 190, maxWidth: 265)
+            if let module = hub.modules.first(where: { $0.id == selection }) {
+                ModuleDetail(hub: hub, module: module).id(module.id).frame(minWidth: 370)
+            } else {
+                Page("Modules") {
+                    Button("Reload manifests") { hub.reload() }
+                    ForEach(hub.issues, id: \.self) { Text($0).foregroundStyle(.red).textSelection(.enabled) }
+                    if hub.issues.isEmpty { Text("Select a module to manage its process, settings and logs.").foregroundStyle(.secondary) }
+                }
+            }
+        }
+        .onAppear { if selection == nil { selection = hub.modules.first?.id } }
+        .toolbar { Button("Reload modules", systemImage: "arrow.clockwise") { hub.reload() } }
+    }
+}
+
+struct ModuleDetail: View {
+    @ObservedObject var hub: Hub
+    let module: Module
+    @State private var source = ""
+    @State private var message = ""
+    @State private var confirmFork = false
+
+    var body: some View {
+        Page(module.name) {
+            HStack {
+                Health(state: hub.states[module.id])
+                Text(hub.states[module.id] ?? "Idle")
+                Spacer()
+                Text(module.source).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            HStack {
+                ForEach(["install", "start", "stop", "restart", "status"], id: \.self) { action in
+                    Button(action.capitalized) { hub.act(action, module: module) }
+                        .disabled(isDisabled(action))
+                }
+            }
+            if Hub.githubSlug(module.source) != nil {
+                Button("Fork on GitHub…") { confirmFork = true }
+                    .disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running")
+                    .confirmationDialog("Fork \(module.name) using your authenticated GitHub account?", isPresented: $confirmFork) {
+                        Button("Create fork and switch checkout") {
+                            Task {
+                                do { try await hub.fork(module); source = (try? String(contentsOf: module.file, encoding: .utf8)) ?? ""; message = "Now using your fork." }
+                                catch { message = error.localizedDescription }
+                            }
+                        }
+                    }
+            }
+            SchemaView(hub: hub, module: module)
+            DisclosureGroup("Edit module.toml") {
+                TextEditor(text: $source).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
+                Button("Save manifest") {
+                    do { try hub.save(module, source: source); message = "Manifest saved." }
+                    catch { message = error.localizedDescription }
+                }.disabled(hub.busy.contains(module.id) || hub.states[module.id] == "Running")
+            }
+            if !message.isEmpty { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
+            GroupBox("Process log") {
+                ScrollView {
+                    Text(hub.logs[module.id] ?? "No output yet.")
+                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(minHeight: 95, maxHeight: 210)
+            }
+        }
+        .onAppear { source = (try? String(contentsOf: module.file, encoding: .utf8)) ?? module.manifest.source }
+    }
+
+    private func isDisabled(_ action: String) -> Bool {
+        if hub.busy.contains(module.id) { return true }
+        let running = hub.states[module.id] == "Running"
+        switch action {
+        case "start": return running || module.command("start").isEmpty
+        case "stop": return !running && module.command("stop").isEmpty
+        case "restart": return module.command("start").isEmpty
+        default: return module.command(action).isEmpty
+        }
+    }
+}
+
+struct SchemaView: View {
+    @ObservedObject var hub: Hub
+    let module: Module
+
+    var body: some View {
+        if !module.keys.isEmpty {
+            GroupBox("Module settings") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(module.keys, id: \.self) { key in
+                        SchemaField(hub: hub, module: module, key: key)
+                            .id(key + (module.manifest.sections["settings." + key]?.description ?? ""))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(5)
+            }
+        }
+    }
+}
+
+struct SchemaField: View {
+    @ObservedObject var hub: Hub
+    let module: Module
+    let key: String
+    @State private var text = ""
+    @State private var checked = false
+    @State private var message = ""
+    private var section: String { "settings." + key }
+    private var label: String { module.manifest.read(String.self, "label", section: section) ?? key.replacingOccurrences(of: "_", with: " ").capitalized }
+    private var type: String { module.manifest.read(String.self, "type", section: section) ?? "string" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if type == "boolean" {
+                Toggle(label, isOn: $checked).onChange(of: checked) { _, value in
+                    let current = hub.value(module, key: key) ?? module.manifest.sections[section]?["default"] ?? "false"
+                    if value != (current == "true") { save(literal: Manifest.literal(value)) }
+                }
+            } else {
+                HStack {
+                    TextField(label, text: $text).onSubmit(commit)
+                    Button("Save", action: commit)
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.red) }
+        }.onAppear {
+            let value = hub.value(module, key: key) ?? module.manifest.sections[section]?["default"] ?? ""
+            checked = value == "true"
+            if type == "string" { text = (try? JSONDecoder().decode(String.self, from: Data(value.utf8))) ?? "" }
+            else { text = value }
+        }
+    }
+
+    private func commit() {
+        switch type {
+        case "string": save(literal: Manifest.literal(text))
+        case "integer":
+            if let number = Int(text) { save(literal: Manifest.literal(number)) }
+            else { message = "Enter a whole number." }
+        case "number":
+            if let number = Double(text), number.isFinite { save(literal: Manifest.literal(number)) }
+            else { message = "Enter a finite number." }
+        default: message = "Unsupported type: " + type
+        }
+    }
+
+    private func save(literal: String) {
+        do { try hub.set(module, key: key, literal: literal); message = "" }
+        catch { message = error.localizedDescription }
+    }
+}
+
+struct AddModuleView: View {
+    @ObservedObject var hub: Hub
+    @State private var id = ""
+    @State private var input = ""
+    @State private var cask = false
+    @State private var waiting = false
+    @State private var message = ""
+
+    var body: some View {
+        Page("Add module") {
+            TextField("Homebrew name or GitHub HTTPS URL", text: $input)
+                .textFieldStyle(.roundedBorder)
+            TextField("Module ID", text: $id).textFieldStyle(.roundedBorder)
+            Toggle("Homebrew cask", isOn: $cask).disabled(Hub.githubSlug(input) != nil)
+            Text("Install runs the selected Homebrew package or clones the GitHub repo. Review its source before adding start commands.").foregroundStyle(.secondary)
+            HStack {
+                Button("Create and install") {
+                    waiting = true
+                    Task {
+                        defer { waiting = false }
+                        let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let name = id.isEmpty ? (Hub.githubSlug(source) ?? source).split(separator: "/").last.map(String.init)?.lowercased() ?? "" : id
+                        do { try await hub.add(id: name, input: source, cask: cask); message = "Module added. Edit its commands and schema in Modules." }
+                        catch { message = error.localizedDescription }
+                    }
+                }.buttonStyle(.borderedProminent).disabled(waiting || input.isEmpty)
+                if waiting { ProgressView().controlSize(.small) }
+            }
+            if !message.isEmpty { Text(message).textSelection(.enabled) }
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var hub: Hub
+    @State private var message = ""
+
+    var body: some View {
+        Page("Settings") {
+            LabeledContent("Status endpoint", value: hub.endpoint)
+            LabeledContent("Notifications", value: "Off")
+            Text(hub.configURL.path).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            TextEditor(text: $hub.themeText)
+                .font(.system(.body, design: .monospaced)).frame(minHeight: 260).border(.quaternary)
+            HStack {
+                Button("Save settings") { update { try hub.saveTheme() } }.buttonStyle(.borderedProminent)
+                Button("Reload from disk") { update { try hub.loadTheme(); hub.hud.configureHotKey(enabled: hub.theme.hotkey); hub.hud.place() } }
+            }
+            if let notice = hub.notices["Settings"] { Text(notice).foregroundStyle(.secondary) }
+            if !message.isEmpty { Text(message).textSelection(.enabled) }
+        }
+    }
+
+    private func update(_ action: () throws -> Void) {
+        do { try action(); message = "Settings loaded." }
+        catch { message = error.localizedDescription }
+    }
+}
