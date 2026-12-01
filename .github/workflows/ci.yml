@@ -1,0 +1,27 @@
+name: macOS CI
+on:
+  pull_request:
+  push:
+    branches: [main, release-macos]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
+      - name: Build, smoke test and package
+        run: |
+          printf '%s\n' 'import CryptoKit' 'import Foundation' 'let key = Curve25519.Signing.PrivateKey()' 'print(key.rawRepresentation.base64EncodedString())' 'print(key.publicKey.rawRepresentation.base64EncodedString())' > "$RUNNER_TEMP/test-key.swift"
+          swift "$RUNNER_TEMP/test-key.swift" > "$RUNNER_TEMP/test-keys"
+          export SPARKLE_PUBLIC_KEY="$(tail -n1 "$RUNNER_TEMP/test-keys")"
+          export SPARKLE_DIR="$RUNNER_TEMP/sparkle"
+          export CORVUS_APP_PATH="$RUNNER_TEMP/Corvus Hub.app"
+          ./scripts/build-app.sh
+          CORVUS_HUB_HOME="$(mktemp -d)" NOTIFY=off "$CORVUS_APP_PATH/Contents/MacOS/CorvusHub" --demo-collections
+          ./scripts/package-release.sh "$CORVUS_APP_PATH" v0.4.2 "$RUNNER_TEMP/assets"
+          mkdir "$RUNNER_TEMP/feed"
+          cp "$RUNNER_TEMP/assets/"*.zip "$RUNNER_TEMP/feed/"
+          head -n1 "$RUNNER_TEMP/test-keys" | "$SPARKLE_DIR/bin/generate_appcast" --maximum-deltas 0 --ed-key-file - "$RUNNER_TEMP/feed"
+          grep -q 'sparkle:edSignature=' "$RUNNER_TEMP/feed/appcast.xml"

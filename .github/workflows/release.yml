@@ -1,0 +1,128 @@
+name: macOS Release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      historical_release:
+        description: Publish artifacts from the existing v0.1.0 tag
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: macos-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.historical_release)
+    runs-on: macos-15
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      pages: ${{ steps.feed.outputs.pages }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve release version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'tag=v0.1.0' >> "$GITHUB_OUTPUT"
+          else
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: v0.1.0
+          path: historical
+          persist-credentials: false
+      - name: Build and verify
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            app="$PWD/historical/dist/Corvus Hub.app"
+            (cd historical && ./scripts/build-app.sh)
+            if [[ -n "$APPLE_DEVELOPER_ID" ]]; then
+              ./scripts/import-release-certificate.sh
+              codesign --force --options runtime --timestamp --sign "$APPLE_DEVELOPER_ID" "$app"
+            fi
+          else
+            if [[ -n "$APPLE_DEVELOPER_ID" ]]; then ./scripts/import-release-certificate.sh; fi
+            export CORVUS_VERSION="${TAG#v}"
+            export CORVUS_BUILD_NUMBER="$((GITHUB_RUN_NUMBER + 100)).$GITHUB_RUN_ATTEMPT"
+            export SPARKLE_DIR="$RUNNER_TEMP/sparkle"
+            export CORVUS_APP_PATH="$RUNNER_TEMP/Corvus Hub.app"
+            ./scripts/fetch-sparkle.sh "$SPARKLE_DIR"
+            ./scripts/build-app.sh
+            app="$CORVUS_APP_PATH"
+            CORVUS_HUB_HOME="$(mktemp -d)" NOTIFY=off "$app/Contents/MacOS/CorvusHub" --demo-collections
+          fi
+          ./scripts/package-release.sh "$app" "$TAG" release
+      - name: Generate signed GitHub Pages appcast
+        id: feed
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          : "${SPARKLE_PRIVATE_KEY:?Configure the Sparkle appcast signing key}"
+          mkdir -p "$RUNNER_TEMP/appcast" pages
+          cp release/*.zip "$RUNNER_TEMP/appcast/"
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/generate_appcast" \
+            --maximum-deltas 0 --ed-key-file - --download-url-prefix "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/" "$RUNNER_TEMP/appcast"
+          grep -q 'sparkle:edSignature=' "$RUNNER_TEMP/appcast/appcast.xml"
+          cp "$RUNNER_TEMP/appcast/appcast.xml" pages/
+          echo 'pages=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.feed.outputs.pages == 'true'
+        with:
+          path: pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: release/
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: release
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          if [[ "$TAG" == v0.1.0 ]]; then
+            gh release create "$TAG" release/* --verify-tag --title "Corvus Hub v0.1.0" --notes-file docs/v0.1.0-notes.md
+          else
+            gh release create "$TAG" release/* --verify-tag --title "Corvus Hub $TAG" --generate-notes
+          fi
+  deploy:
+    needs: [package, publish]
+    if: needs.package.outputs.pages == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

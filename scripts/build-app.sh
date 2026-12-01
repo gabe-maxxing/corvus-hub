@@ -7,13 +7,24 @@ case "$mode" in
     debug|release) ;;
     *) echo "Usage: $0 [debug|release]" >&2; exit 64 ;;
 esac
-swift build -c "$mode" --arch arm64
-bin=$(swift build -c "$mode" --arch arm64 --show-bin-path)
-app="$PWD/dist/Corvus Hub.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-/usr/bin/ditto "$bin/CorvusHub_CorvusHub.bundle" "$app/Contents/Resources/CorvusHub_CorvusHub.bundle"
-install -m 755 "$bin/CorvusHub" "$app/Contents/MacOS/CorvusHub"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+version=${CORVUS_VERSION:-0.4.2}
+revision=${CORVUS_BUILD_NUMBER:-42}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $revision =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]
+args=(-c "$mode" --arch arm64)
+if [[ -n ${SPARKLE_DIR:-} ]]; then
+    : "${SPARKLE_PUBLIC_KEY:?Sparkle builds require SPARKLE_PUBLIC_KEY}"
+    args+=(-Xswiftc -F -Xswiftc "$SPARKLE_DIR" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+fi
+swift build "${args[@]}"
+bin=$(swift build "${args[@]}" --show-bin-path)
+app="${CORVUS_APP_PATH:-$PWD/dist/Corvus Hub.app}"
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+bundle="$staging/Corvus Hub.app"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+/usr/bin/ditto "$bin/CorvusHub_CorvusHub.bundle" "$bundle/Contents/Resources/CorvusHub_CorvusHub.bundle"
+install -m 755 "$bin/CorvusHub" "$bundle/Contents/MacOS/CorvusHub"
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -39,7 +50,36 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+plist="$bundle/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+plutil -replace CFBundleVersion -string "$revision" "$plist"
+identity=${APPLE_DEVELOPER_ID:--}
+sign_args=(--force --sign "$identity")
+if [[ "$identity" != "-" ]]; then
+    sign_args+=(--options runtime --timestamp)
+fi
+if [[ -n ${SPARKLE_DIR:-} ]]; then
+    mkdir -p "$bundle/Contents/Frameworks"
+    framework="$bundle/Contents/Frameworks/Sparkle.framework"
+    ditto "$SPARKLE_DIR/Sparkle.framework" "$framework"
+    core="$framework/Versions/Current"
+    plutil -insert SUFeedURL -string "${SPARKLE_FEED_URL:-https://gabe-maxxing.github.io/corvus-hub/appcast.xml}" "$plist"
+    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$plist"
+    plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+    plutil -insert SUAutomaticallyUpdate -bool NO "$plist"
+    plutil -insert SURequireSignedFeed -bool YES "$plist"
+    for helper in "$core"/XPCServices/*.xpc "$core/Updater.app" "$core/Autoupdate" "$core"; do
+        codesign "${sign_args[@]}" "$helper"
+    done
+fi
+plutil -lint "$plist"
+if [[ "$identity" == "-" ]]; then
+    codesign "${sign_args[@]}" "$bundle"
+else
+    codesign "${sign_args[@]}" --entitlements scripts/release-entitlements.plist "$bundle"
+fi
+codesign --verify --deep --strict "$bundle"
+mkdir -p "$(dirname "$app")"
+rm -rf "$app"
+mv "$bundle" "$app"
 printf '%s\n' "$app"
